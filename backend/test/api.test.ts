@@ -242,6 +242,46 @@ test('add-user adds a person, resets a password, and sets them inactive', async 
   assert.ok(!(await call(admin, 'GET', '/api/people')).body.some((p: any) => p.name === 'Zoë'))
 })
 
+test('only admins manage people, and a change takes effect at once', async () => {
+  const cara = { name: 'Cara', email: 'Cara@example.com', role: 'member', password: 'first password' }
+  for (const who of [asha, token]) {
+    assert.equal((await call(who, 'GET', '/api/users')).status, 403)
+    assert.equal((await call(who, 'POST', '/api/users', cara)).status, 403)
+    assert.equal((await call(who, 'PATCH', '/api/users/1', { role: 'admin' })).status, 403)
+  }
+  const { id } = (await call(admin, 'POST', '/api/users', cara)).body
+  assert.equal((await call(admin, 'POST', '/api/users', cara)).status, 409)
+  assert.equal((await call(admin, 'POST', '/api/users', { ...cara, email: 'x', password: 'short' })).status, 400)
+  const edit = (body: object, who = admin) => call(who, 'PATCH', `/api/users/${id}`, body)
+  const first = await login('cara', 'first password')
+  assert.equal(first.status, 200)
+
+  assert.equal((await edit({ name: 'Cara B', email: 'cara.b@example.com', role: 'admin' })).status, 204)
+  assert.deepEqual((await call(first.who, 'GET', '/api/me')).body, { id, name: 'Cara B', role: 'admin', colour: first.body.colour })
+  assert.equal((await login('cara', 'first password')).status, 401)
+  assert.equal((await edit({ email: 'asha@example.com' })).status, 409)
+
+  const own = await edit({ password: 'second password' }, first.who)
+  assert.equal((await call(first.who, 'GET', '/api/me')).status, 401, 'the old session ends')
+  const kept = { cookie: own.cookie.split(';')[0] }
+  assert.equal((await call(kept, 'GET', '/api/me')).status, 200, 'the admin who changed it stays logged in')
+  assert.equal((await login('cara.b', 'second password')).status, 200)
+
+  assert.equal((await edit({ active: false })).status, 204)
+  assert.equal((await call(kept, 'GET', '/api/me')).status, 401)
+  const users = (await call(admin, 'GET', '/api/users')).body
+  assert.ok(!JSON.stringify(users).includes('$2')) // no password hashes
+  assert.equal((await call(admin, 'PATCH', '/api/users/99999', { name: 'x' })).status, 404)
+})
+
+test('the last active admin cannot be removed', async () => {
+  const { id } = (await call(admin, 'GET', '/api/me')).body
+  for (const body of [{ role: 'member' }, { active: false }]) {
+    assert.equal((await call(admin, 'PATCH', `/api/users/${id}`, body)).status, 409)
+  }
+  assert.equal((await call(admin, 'GET', '/api/me')).body.role, 'admin')
+})
+
 test('a backup restores everything, only into an empty database, and never saves an empty one', async () => {
   await newTask({ title: 'Zoë’s "task"', due_date: '2027-01-31' })
   const dir = mkdtempSync(join(tmpdir(), 'task-board-backup-'))

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 export type Me = { id: number; name: string; role: 'admin' | 'member'; colour: string }
 export type Person = { id: number; name: string; email?: string; colour: string }
+export type User = Me & { email: string; active: boolean }
 export type Status = 'todo' | 'in_progress' | 'review' | 'done'
 export type Micro = {
   id: number; task_id: number; title: string; assignee_id: number; assignee_name: string; assignee_colour: string

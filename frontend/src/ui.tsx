@@ -7,6 +7,8 @@ export type AppState = {
   person: number | null // the person filter, shared by the board and the plan
   setPerson: (id: number | null) => void
   loggedOut: () => void
+  /** Loads the people and the logged-in user again, after one of them was changed. */
+  refresh: () => void
   /** Saves a change made outside a form. On failure it tells the user, and the screen keeps showing the saved data. */
   save: (method: string, path: string, body: unknown, reload: () => void) => Promise<boolean>
 }

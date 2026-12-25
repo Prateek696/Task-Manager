@@ -47,6 +47,9 @@ Run these in `backend`. `npm test` starts its own temporary database and checks 
 
 ## People
 
+Admins add and change people on the board's People page: name, email, role, password, and active or inactive.
+Use the command below for the first admin, or if every admin is locked out.
+
 `npm run add-user`, in `backend`, asks for an email. A new email adds a person. An existing one lets you reset the password,
 or set the person inactive or active. Both a reset and setting someone inactive log them out.
 

@@ -43,6 +43,21 @@ export const editMicroRules = (people: Map<string, number>): Rules => ({
   done: (v) => typeof v !== 'boolean' && 'must be true or false',
 })
 
+// bcrypt ignores everything after 72 bytes.
+export const passwordProblem = (v: unknown) =>
+  (typeof v !== 'string' || v.length < 10 || Buffer.byteLength(v) > 72) && 'must be 10 to 72 characters'
+
+export const newPersonRules: Rules = {
+  name: text,
+  email: (v) => !(isText(v) && /^\S+@\S+$/.test(v.trim())) && 'must be an email address',
+  role: (v) => v !== 'admin' && v !== 'member' && 'must be admin or member',
+  password: passwordProblem,
+}
+export const editPersonRules: Rules = {
+  ...newPersonRules,
+  active: (v) => typeof v !== 'boolean' && 'must be true or false',
+}
+
 /** Returns every problem in `body`, each starting with the path of the wrong field. */
 export function findProblems(body: unknown, rules: Rules, required: string[], path = ''): string[] {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return [`${path || 'body'}: must be an object`]

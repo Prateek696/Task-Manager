@@ -16,6 +16,10 @@ const sha256 = (value: string) => createHash('sha256').update(value).digest()
 // Part of the session, so a password reset ends the old sessions.
 const fingerprint = (passwordHash: string) => sha256(passwordHash).toString('hex').slice(0, 16)
 
+export function startSession(res: Response, id: number, passwordHash: string) {
+  res.cookie('session', `${id}.${Date.now() + WEEK}.${fingerprint(passwordHash)}`, { ...cookie, maxAge: WEEK })
+}
+
 // shortcut: kept in memory, move to the database when more than one copy of the app runs
 const failures = new Map<string, { count: number; until: number }>()
 const unknownUserHash = bcrypt.hashSync('no such user', 12)
@@ -43,8 +47,8 @@ export const login: RequestHandler = async (req, res) => {
   }
 
   failures.delete(key)
-  const session = `${rows[0].id}.${now + WEEK}.${fingerprint(rows[0].password_hash)}`
-  res.cookie('session', session, { ...cookie, maxAge: WEEK }).json(publicUser(rows[0]))
+  startSession(res, rows[0].id, rows[0].password_hash)
+  res.json(publicUser(rows[0]))
 }
 
 // shortcut: a copied cookie still works until it expires, add a sessions table if that matters

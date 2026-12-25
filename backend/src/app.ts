@@ -2,9 +2,10 @@ import { fileURLToPath } from 'node:url'
 import cookieParser from 'cookie-parser'
 import express, { type ErrorRequestHandler } from 'express'
 import type pg from 'pg'
-import { allow, identify, login, logout, memberMaySendOnly } from './auth.ts'
+import { allow, identify, login, logout, memberMaySendOnly, startSession } from './auth.ts'
 import { pool, transaction } from './db.ts'
-import { check, editMicroRules, editTaskRules, emailKey, fail, findProblems, isDate, newMicroRules, newTaskRules } from './validate.ts'
+import { addPerson, hashPassword } from './people.ts'
+import { check, editMicroRules, editPersonRules, editTaskRules, emailKey, fail, findProblems, isDate, newMicroRules, newPersonRules, newTaskRules } from './validate.ts'
 
 type NewMicro = { title: string; assignee_email: string; planned_date?: string | null; estimate_hours?: number | null }
 type NewTask = { external_ref?: string | null; title: string; description?: string | null; due_date?: string | null; micro_tasks?: NewMicro[] | null }
@@ -67,6 +68,40 @@ api.get('/me', allow('admin', 'member'), (_req, res) => {
 api.get('/people', allow('admin', 'member', 'token'), async (_req, res) => {
   const { rows } = await pool.query('select id, name, email, colour from users where active order by name, id')
   res.json(rows)
+})
+
+const emailTaken = (err: { code?: string }) => {
+  throw err.code === '23505' ? fail(409, 'Another person already uses this email') : err
+}
+
+api.get('/users', allow('admin'), async (_req, res) => {
+  const { rows } = await pool.query('select id, name, email, role, colour, active from users order by active desc, name, id')
+  res.json(rows)
+})
+
+api.post('/users', allow('admin'), async (req, res) => {
+  check(findProblems(req.body, newPersonRules, ['name', 'email', 'role', 'password']))
+  res.status(201).json({ id: await addPerson(pool, req.body).catch(emailTaken) })
+})
+
+api.patch('/users/:id', allow('admin'), async (req, res) => {
+  check(findProblems(req.body, editPersonRules, []))
+  const newHash = req.body.password && (await hashPassword(req.body.password))
+  await transaction(async (db) => {
+    // One change at a time, so two admins cannot remove each other at the same moment.
+    await db.query('lock table users in share row exclusive mode')
+    const { rows } = await db.query('select * from users where id = $1', [req.params.id])
+    if (!rows[0]) throw fail(404, 'This person no longer exists')
+    const next = { ...rows[0], ...req.body }
+    await db.query('update users set name = $2, email = $3, role = $4, active = $5, password_hash = $6 where id = $1', [
+      next.id, next.name.trim(), emailKey(next.email), next.role, next.active, newHash ?? next.password_hash,
+    ])
+    const admins = await db.query(`select 1 from users where role = 'admin' and active`)
+    if (!admins.rowCount) throw fail(409, 'There must be at least one active admin')
+  }).catch(emailTaken)
+  // A new password ends every session of that person. Keep the admin's own current one.
+  if (newHash && Number(req.params.id) === res.locals.user.id) startSession(res, res.locals.user.id, newHash)
+  res.status(204).end()
 })
 
 api.get('/tasks', allow('admin', 'member'), async (_req, res) => {
