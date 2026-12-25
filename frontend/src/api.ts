@@ -1,0 +1,82 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+
+export type Me = { id: number; name: string; role: 'admin' | 'member'; colour: string }
+export type Person = { id: number; name: string; email?: string; colour: string }
+export type Status = 'todo' | 'in_progress' | 'review' | 'done'
+export type Micro = {
+  id: number; task_id: number; title: string; assignee_id: number; assignee_name: string; assignee_colour: string
+  planned_date: string | null; done_at: string | null
+}
+export type PlanItem = Micro & { task_title: string }
+export type Task = {
+  id: number; title: string; description: string; status: Status; due_date: string | null; micro_tasks: Micro[]
+}
+
+export async function api<T = void>(method: string, path: string, body?: unknown): Promise<T> {
+  let res: Response
+  try {
+    res = await fetch(`/api${path}`, {
+      method,
+      headers: body ? { 'Content-Type': 'application/json' } : {},
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+  } catch {
+    throw new Error('Could not reach the server. Check your connection.')
+  }
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw Object.assign(new Error(data.error ?? 'Something went wrong. Try again.'), { status: res.status })
+  return data
+}
+
+export type Loaded<T> = { data?: T; error?: string; reload: () => void }
+
+/** Loads `path`, then again every 30 seconds and when the user returns to the tab. */
+export function useLoad<T>(path: string, onLoggedOut: () => void): Loaded<T> {
+  const [state, setState] = useState<{ path: string; data?: T; error?: string }>({ path })
+  const latest = useRef(0)
+  const reload = useCallback(async () => {
+    const request = ++latest.current
+    try {
+      const data = await api<T>('GET', path)
+      if (request === latest.current) setState({ path, data })
+    } catch (err) {
+      if (request !== latest.current) return
+      if ((err as { status?: number }).status === 401) return onLoggedOut()
+      setState((old) => ({ path, data: old.path === path ? old.data : undefined, error: (err as Error).message }))
+    }
+  }, [path, onLoggedOut])
+  useEffect(() => {
+    reload()
+    const refresh = () => {
+      // Never reload over a form that is being edited.
+      if (!document.hidden && !document.querySelector('form')) reload()
+    }
+    const timer = setInterval(refresh, 30_000)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      latest.current++
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [reload])
+  return state.path === path ? { ...state, reload } : { reload }
+}
+
+// Days are plain text like "2027-01-08" and the maths is in UTC, so they never shift between time zones.
+const format = (options: Intl.DateTimeFormatOptions) => {
+  const formatter = new Intl.DateTimeFormat('en-GB', { ...options, timeZone: 'UTC' })
+  return (day: string) => formatter.format(new Date(day)).replace(',', '')
+}
+export const shortDay = format({ day: 'numeric', month: 'short' }) // 8 Jan
+export const weekdayDay = format({ weekday: 'short', day: 'numeric', month: 'short' }) // Fri 8 Jan
+export const weekdayNumber = format({ weekday: 'short', day: 'numeric' }) // Fri 8
+export const fullDay = format({ weekday: 'long', day: 'numeric', month: 'long' }) // Friday 8 January
+export const dayMonth = format({ day: 'numeric', month: 'long' }) // 8 January
+export const monthYear = format({ month: 'long', year: 'numeric' }) // January 2027
+
+export const addDays = (day: string, n: number) => new Date(Date.parse(day) + n * 86_400_000).toISOString().slice(0, 10)
+export const monday = (day: string) => addDays(day, -((new Date(day).getUTCDay() + 6) % 7))
+export const today = () => new Date().toLocaleDateString('sv-SE') // Sweden writes 2027-01-08; uses the local time zone
+
+export const isLate = (m: Micro) => !m.done_at && m.planned_date !== null && m.planned_date < today()
+export const count = (n: number, thing: string) => `${n} ${thing}${n === 1 ? '' : 's'}`

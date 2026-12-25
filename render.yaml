@@ -1,0 +1,30 @@
+# Render reads this file to create the app and its database.
+services:
+  - type: web
+    name: task-board
+    runtime: node
+    plan: 0.5c-512mb
+    region: singapore # cannot be changed later, must match the database
+    numInstances: 1 # failed logins are counted in memory, so keep one copy
+    buildCommand: npm ci --prefix backend && npm ci --include=dev --prefix frontend && npm run build --prefix frontend
+    startCommand: npm start --prefix backend
+    healthCheckPath: /
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: task-board-db
+          property: connectionString
+      - key: COOKIE_SECRET
+        generateValue: true
+      - key: CLAUDE_API_TOKEN
+        generateValue: true
+      - key: TRUST_PROXY
+        value: "1"
+
+databases:
+  - name: task-board-db
+    plan: 0.1c-256mb
+    region: singapore
+    postgresMajorVersion: "18"
+    databaseName: taskboard
+    ipAllowList: [] # only the app can reach it, not the internet
