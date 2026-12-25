@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
-import type { AddressInfo } from 'node:net'
+import { type AddressInfo, createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
@@ -12,7 +12,13 @@ import { startDb } from '../scripts/dev-db.ts'
 
 const TOKEN = 'test-token-test-token-test-token-test'
 const PASSWORD = 'correct horse'
-const db = await startDb(mkdtempSync(join(tmpdir(), 'task-board-')), 5544, false)
+const freePort = await new Promise<number>((done) => {
+  const probe = createServer().listen(0, () => {
+    const { port } = probe.address() as AddressInfo
+    probe.close(() => done(port))
+  })
+})
+const db = await startDb(mkdtempSync(join(tmpdir(), 'task-board-')), freePort, false)
 Object.assign(process.env, {
   DATABASE_URL: db.url, APP_URL: 'https://board.test', COOKIE_SECRET: 'c'.repeat(32), CLAUDE_API_TOKEN: TOKEN,
   TRUST_PROXY: '1', // lets each test log in from its own IP

@@ -8,6 +8,8 @@ export async function startDb(databaseDir: string, port: number, persistent: boo
   const db = new EmbeddedPostgres({
     databaseDir, port, persistent, user: 'postgres', password: 'postgres',
     initdbFlags: ['--encoding=UTF8', '--locale=C'],
+    // On Windows a separate I/O worker can outlive the database, and then stopping it never finishes.
+    postgresFlags: ['-c', 'io_method=sync'],
     onLog: () => {},
   })
   const isNew = !existsSync(`${databaseDir}/PG_VERSION`)
