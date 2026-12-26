@@ -174,7 +174,7 @@ export function Assignees({ task }: { task: Task }) {
 
 function Card({ task, open, draggable, drop }: { task: Task; open: boolean; draggable: boolean; drop: boolean }) {
   return (
-    <article className={`card${open ? ' open' : ''}${task.blocked ? ' blocked' : ''}${drop ? ' drop' : ''}`} data-task={task.id} draggable={draggable}
+    <article className={`card ${task.priority}${open ? ' open' : ''}${task.blocked ? ' blocked' : ''}${drop ? ' drop' : ''}`} data-task={task.id} draggable={draggable}
       onDragStart={(e) => e.dataTransfer.setData('text/plain', String(task.id))}
       onClick={(e) => !(e.target as Element).closest('a') && navigate(`/tasks/${task.id}`)}>
       <h3><Link to={`/tasks/${task.id}`} aria-current={open || undefined}>{task.title}</Link></h3>

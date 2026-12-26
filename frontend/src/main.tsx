@@ -43,8 +43,15 @@ function App() {
 function Login({ onLogin }: { onLogin: (me: Me) => void }) {
   return (
     <main className="login">
-      <div>
-        <h1>Task board</h1>
+      <section className="welcome-side">
+        <h1><img src="/logo.svg" alt="" /> <span>Task<b>Board</b></span></h1>
+        <p>See who does what, and when</p>
+        <div className="picture" aria-hidden="true">
+          <div className="todo"><i /><i /><i /></div><div className="in_progress"><i /><i /></div><div className="done"><i>✓</i><i>✓</i><i>✓</i></div>
+        </div>
+      </section>
+      <div className="login-form">
+        <h2>Welcome back</h2>
         <p>Log in with the email and password you were given.</p>
         <Form submit="Log in" onSave={async (form) => onLogin(await api<Me>('POST', '/login', Object.fromEntries(form)))}>
           <label>Email <input name="email" type="email" autoComplete="username" required autoFocus /></label>
@@ -129,8 +136,8 @@ function LoggedIn({ me, loggedOut, findMe }: { me: Me; loggedOut: () => void; fi
   return (
     <AppContext value={{ me, people: people.data ?? [], sprints: sprints.data ?? [], reloadSprints: sprints.reload, person, setPerson, loggedOut, refresh, save }}>
       <header>
-        <span className="logo" aria-hidden="true">TB</span>
-        <strong>Task board</strong>
+        <img className="logo" src="/logo.svg" alt="" />
+        <strong className="name">Task<b>Board</b></strong>
         <span className="who"><Avatar {...me} /> {me.name}{me.role === 'admin' && ' (admin)'}</span>
         <ThemeButton />
         <button className="link" onClick={logOut}>Log out</button>

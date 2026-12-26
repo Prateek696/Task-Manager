@@ -2,7 +2,7 @@
   --accent: #0c66e4; --soft: #f1f2f4; --today: #dcebff; --line: #dcdfe4; --ink: #172b4d; --grey: #505f79; --warn: #974f0c;
   --page: #f5f6fb; --paper: #fff; --shadow: 0 1px 3px rgb(9 30 66 / .16); --on-accent: #fff; --hover: #f7f8f9; --tint: #e9f2ff; --unread: #f5f9ff; --field: #8590a2;
   --alert: #fff3e5; --alert-line: #f0c48f; --chip: #dcdfe4;
-  --todo: #5e4db2; --in_progress: #0c66e4; --review: #b65c02; --done: #1f845a; --high: #b65c02; --dates: #206a83; --medium: #505f79; --low: #0c66e4;
+  --todo: #8438b0; --in_progress: #0c66e4; --review: #b65c02; --done: #1f845a; --high: #b65c02; --dates: #206a83; --medium: #505f79; --low: #0c66e4;
   --brand: linear-gradient(90deg, #0c66e4, #5e4db2);
   font: 15px/1.5 'Segoe UI', system-ui, sans-serif; color: var(--ink); color-scheme: light;
 }
@@ -50,8 +50,9 @@ label > * { display: block; font-weight: 400; margin-top: .2rem; }
 
 header { display: flex; align-items: center; gap: .6rem; height: 3.25rem; padding: 0 1.25rem; background: var(--brand); color: #fff; }
 header .link { color: #fff; } header :focus-visible { outline-color: #fff; }
-header strong { margin-right: auto; font-size: 1rem; }
-.logo { background: #fff; color: #0c66e4; border-radius: 4px; padding: .2rem .35rem; font-size: .75rem; font-weight: 700; }
+header .name { margin-right: auto; font-size: 1.25rem; }
+.name, .login h1 { font-weight: 800; letter-spacing: -.02em; } .name b, .login h1 b { font-weight: 400; }
+.logo { width: 2.1rem; height: 2.1rem; }
 .shell { display: flex; min-height: calc(100vh - 3.25rem); }
 nav { flex: none; background: var(--paper); width: 13rem; padding: 1rem .6rem; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: .2rem; }
 nav a { padding: .55rem .75rem; border-radius: 8px; white-space: nowrap; }
@@ -97,7 +98,9 @@ main { padding: 1.25rem 1.5rem; flex: 1; min-width: 0; }
 .card.open { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .card h3 { overflow-wrap: anywhere; font-weight: 600; }
 .chip { display: inline-block; margin-top: .5rem; border: 1px solid var(--line); border-radius: 4px; padding: 0 .4rem; font-size: .8rem; }
-article.card.blocked { border-left: 4px solid var(--warn); }
+article.card.blocked { border-color: var(--warn); }
+.card.high, .row.high { --side: var(--high); } .card.medium, .row.medium { --side: var(--medium); } .card.low, .row.low { --side: var(--low); }
+article.card, .sprint .row { border-left: 5px solid var(--side); } article.card.blocked, article.card.open { border-left-color: var(--side); }
 .card .late { font-size: .8rem; }
 .chip + .chip { margin-left: .3rem; }
 .label { background: color-mix(in srgb, var(--colour) 22%, var(--paper)); border-color: var(--colour); }
@@ -204,6 +207,9 @@ main .sprint form { max-width: 26rem; background: var(--paper); padding: .75rem;
 .button { display: inline-block; background: var(--colour); color: #fff; border-radius: 8px; padding: .4rem 1rem; font-weight: 600; }
 .dot { width: .8rem; height: .8rem; border-radius: 50%; flex: none; }
 .track { background: color-mix(in srgb, var(--colour) 18%, var(--paper)); border-radius: 99px; overflow: hidden; }
+.with-chart { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.25rem; } .with-chart .bars { flex: 1 1 9rem; width: auto; }
+.donut { width: 9rem; flex: none; margin: .6rem auto 0; } .donut circle { fill: none; stroke-width: 14; }
+.donut text { fill: var(--ink); text-anchor: middle; font-size: 18px; font-weight: 700; } .donut .small { font-size: 9px; font-weight: 400; }
 .bars { width: 100%; border-collapse: collapse; margin-top: .6rem; }
 .bars th { text-align: left; font-weight: 400; width: 50%; padding: .35rem .5rem .35rem 0; } .bars td:last-child { width: 2.5rem; text-align: right; }
 .track, .bar { height: .75rem; } .bar { min-width: 2px; border-radius: 99px; }
@@ -214,10 +220,17 @@ main .sprint form { max-width: 26rem; background: var(--paper); padding: .75rem;
 .people li { display: flex; align-items: center; gap: .75rem; padding: .75rem 0; border-bottom: 1px solid var(--line); }
 .people form { flex: 1; }
 
-.login { min-height: 100vh; display: grid; place-items: center; background: var(--brand); }
-.login > div { background: var(--paper); border-radius: 10px; padding: 1.75rem; width: min(24rem, 100%); display: grid; gap: 1rem; }
-.login h1 { background: var(--in_progress); color: #fff; margin: -1.75rem -1.75rem 0; padding: 1rem 1.75rem; border-radius: 10px 10px 0 0; }
-.login p:not(.error) { color: var(--grey); font-size: .85rem; }
+.login { min-height: 100vh; padding: 0; display: grid; grid-template-columns: 1.1fr 1fr; background: var(--paper); }
+.welcome-side { background: linear-gradient(140deg, #0c66e4, #5e4db2); color: #fff; padding: 2rem; display: grid; align-content: center; justify-items: center; gap: 1rem; text-align: center; }
+.login h1 { display: grid; justify-items: center; gap: .6rem; font-size: 2.4rem; }
+.login img { width: 6rem; height: 6rem; border-radius: 1.5rem; box-shadow: 0 8px 24px rgb(9 30 66 / .35); }
+.picture { display: flex; align-items: flex-start; gap: .75rem; margin-top: 1.5rem; }
+.picture div { width: 6.5rem; padding: .5rem; display: grid; gap: .5rem; background: rgb(255 255 255 / .18); border-radius: 10px; border-top: 6px solid var(--colour); }
+.picture i { height: 2.4rem; background: #fff; border-left: 4px solid var(--colour); border-radius: 6px; color: var(--colour); font: 700 1.1rem/2.4rem sans-serif; }
+.login-form { place-self: center; padding: 1.75rem; width: min(26rem, 100%); display: grid; gap: 1rem; }
+.login-form h2 { font-size: 1.6rem; }
+.login-form p:not(.error) { color: var(--grey); font-size: .85rem; }
+@media (max-width: 800px) { .login { grid-template-columns: 1fr; grid-template-rows: auto 1fr; } .picture { display: none; } .login img { width: 4.5rem; height: 4.5rem; border-radius: 1.1rem; } .login h1 { font-size: 1.8rem; } .login .login-form { align-self: start; } }
 .login .primary { width: 100%; }
 
 @media (max-width: 800px) {
@@ -236,4 +249,4 @@ main .sprint form { max-width: 26rem; background: var(--paper); padding: .75rem;
 .welcome { background: color-mix(in srgb, var(--todo) 12%, var(--page)); border-radius: 8px; padding: 1rem 1.25rem; margin-bottom: 1rem; }
 .welcome ol { margin: .4rem 0 0; padding-left: 1.3rem; }
 header { white-space: nowrap; }
-@media (max-width: 500px) { nav { grid-auto-flow: row; grid-template-columns: repeat(4, 1fr); } header strong { display: none; } header .who { margin-right: auto; min-width: 0; overflow: hidden; } }
+@media (max-width: 500px) { nav { grid-auto-flow: row; grid-template-columns: repeat(4, 1fr); } header .name { display: none; } header .who { margin-right: auto; min-width: 0; overflow: hidden; } }

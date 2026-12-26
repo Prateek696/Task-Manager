@@ -28,7 +28,7 @@ export function Backlog({ openId }: { openId: number | null }) {
     return (
       <>
         {tasks.map((t) => (
-          <div key={t.id} data-task={t.id} className={`row${t.id === openId ? ' open' : ''}${t.id === drop ? ' drop' : ''}`} draggable={isAdmin} onDragStart={(e) => e.dataTransfer.setData('text/plain', String(t.id))}>
+          <div key={t.id} data-task={t.id} className={`row ${t.priority}${t.id === openId ? ' open' : ''}${t.id === drop ? ' drop' : ''}`} draggable={isAdmin} onDragStart={(e) => e.dataTransfer.setData('text/plain', String(t.id))}>
             <TypeIcon type={t.type} />
             <small className="key">TB-{t.id}</small>
             <Link className="grow" to={`/backlog/${t.id}`} aria-current={t.id === openId || undefined}>{t.title}</Link>

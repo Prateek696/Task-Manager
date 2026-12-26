@@ -1,25 +1,47 @@
+import type { ReactNode } from 'react'
 import { count, isLate, shortDay, type Task, today, useLoad } from './api.ts'
 import { columns } from './Board.tsx'
 import { Avatar, Hero, Icon, Link, LoadState, Tick, useApp } from './ui.tsx'
 
+/** One ring split by the values, with the share of finished tasks in the middle. */
+function Donut({ rows, done }: { rows: [name: string, value: number, colour: string][]; done: number }) {
+  const total = rows.reduce((sum, [, value]) => sum + value, 0)
+  let start = 0
+  return (
+    <svg className="donut" viewBox="0 0 100 100" role="img" aria-label={`${done}% of tasks done`}>
+      <circle cx="50" cy="50" r="40" stroke="color-mix(in srgb, var(--colour) 18%, var(--paper))" />
+      {rows.filter(([, value]) => value > 0).map(([name, value, colour]) => {
+        const size = (value / total) * 100
+        const gap = size < 100 ? 1 : 0
+        start += size
+        return <circle key={name} cx="50" cy="50" r="40" pathLength="100" stroke={colour} strokeDasharray={`${size - gap} ${100 - size + gap}`} strokeDashoffset={size - start} transform="rotate(-90 50 50)"><title>{`${name}: ${value} of ${total}`}</title></circle>
+      })}
+      <text x="50" y="54">{done}%</text><text x="50" y="66" className="small">done</text>
+    </svg>
+  )
+}
+
 /** One bar per row, longest = the full width. The numbers are always written beside the bars. */
-function Bars({ title, icon, kind, note, faces, rows }: { title: string; icon: string; kind: string; note: string; faces?: boolean; rows: [name: string, value: number, colour: string][] }) {
+function Bars({ title, icon, kind, note, faces, rows, chart }: { chart?: ReactNode; title: string; icon: string; kind: string; note: string; faces?: boolean; rows: [name: string, value: number, colour: string][] }) {
   const max = Math.max(1, ...rows.map(([, value]) => value))
   return (
     <section className={`panel ${kind}`}>
       <h2><Icon>{icon}</Icon> {title}</h2>
       <small>{note}</small>
+      <div className={chart ? 'with-chart' : ''}>
+      {chart}
       <table className="bars">
         <tbody>
           {rows.map(([name, value, colour], i) => (
             <tr key={i}>
               <th scope="row"><span className="who">{faces ? <Avatar name={name} colour={colour} /> : <span className="dot" style={{ background: colour }} />} {name}</span></th>
-              <td aria-hidden="true"><div className="track">{value > 0 && <div className="bar" style={{ width: `${(value / max) * 100}%`, background: colour }} />}</div></td>
+              {!chart && <td aria-hidden="true"><div className="track">{value > 0 && <div className="bar" style={{ width: `${(value / max) * 100}%`, background: colour }} />}</div></td>}
               <td><strong>{value}</strong></td>
             </tr>
           ))}
         </tbody>
       </table>
+      </div>
     </section>
   )
 }
@@ -50,6 +72,7 @@ export function Summary() {
     ['Done tasks', done, '✅', 'done'],
   ]
   const names = new Map([...people.map((p) => [p.id, p] as const), ...micros.map((m) => [m.assignee_id, { name: m.assignee_name, colour: m.assignee_colour }] as const)])
+  const statuses = columns.map(([status, name]): [string, number, string] => [name, tasks.filter((t) => t.status === status).length, `var(--${status})`])
   return (
     <main>
       <LoadState loaded={loaded} />
@@ -94,7 +117,7 @@ export function Summary() {
                 </ul>
               ) : <div className="empty"><p>No dates yet. Give a task a due date and it shows here.</p><Link to="/plan" className="button">Open the plan</Link></div>}
             </section>
-            <Bars title="Tasks by status" icon="📋" kind="in_progress" note="All tasks" rows={columns.map(([status, name]) => [name, tasks.filter((t) => t.status === status).length, `var(--${status})`])} />
+            <Bars title="Tasks by status" icon="📋" kind="in_progress" note="All tasks" rows={statuses} chart={<Donut rows={statuses} done={tasks.length ? Math.floor((done / tasks.length) * 100) : 0} />} />
             <Bars title="Work per person" icon="👥" kind="done" faces note="Micro tasks still open" rows={[...names].map(([id, p]) => [p.name, micros.filter((m) => m.assignee_id === id).length, p.colour])} />
             <Bars title="Open tasks by priority" icon="⚡" kind="review" note="Without finished tasks" rows={[['High', 'high'], ['Medium', 'medium'], ['Low', 'low']].map(([name, key]) => [name, open.filter((t) => t.priority === key).length, `var(--${key})`])} />
           </div>
