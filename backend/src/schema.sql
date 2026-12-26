@@ -88,3 +88,22 @@ create table if not exists posts (
   created_at timestamptz not null default now()
 );
 create index if not exists posts_parent_id on posts (parent_id);
+
+create table if not exists projects (
+  id int generated always as identity primary key,
+  name text not null,
+  description text not null default '',
+  colour text not null
+);
+alter table tasks add column if not exists project_id int references projects (id) on delete set null;
+
+-- shortcut: files live in the database, at most 5 MB each. Move them to file storage when there are many.
+create table if not exists files (
+  id int generated always as identity primary key,
+  project_id int references projects (id) on delete set null,
+  user_id int not null references users (id),
+  name text not null,
+  size int not null,
+  data bytea not null,
+  created_at timestamptz not null default now()
+);

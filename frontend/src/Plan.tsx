@@ -1,5 +1,5 @@
 import { addDays, count, dayMonth, fullDay, monday, monthYear, type Person, type PlanItem, shortDay, today, useLoad, weekdayNumber } from './api.ts'
-import { Avatar, Hero, Icon, Late, Link, LoadState, NewTask, PersonFilter, Tick, useApp } from './ui.tsx'
+import { Avatar, Icon, Late, Link, LoadState, PersonFilter, ProjectTop, Tick, useApp, ViewSwitch } from './ui.tsx'
 
 export type PlanView = { view: 'day' | 'week' | 'month'; day: string }
 const views = ['day', 'week', 'month'] as const
@@ -28,10 +28,10 @@ function heading({ view, day }: PlanView, days: string[]) {
 }
 
 export function Plan({ plan, setPlan }: { plan: PlanView; setPlan: (plan: PlanView) => void }) {
-  const { people, person, loggedOut } = useApp()
+  const { people, person, project, loggedOut } = useApp()
   const days = daysIn(plan)
   const loaded = useLoad<PlanItem[]>(`/plan?from=${days[0]}&to=${days.at(-1)}`, loggedOut)
-  const items = loaded.data?.filter((m) => person === null || m.assignee_id === person) ?? []
+  const items = loaded.data?.filter((m) => (person === null || m.assignee_id === person) && (!project || m.project_id === project.id)) ?? []
   const planned = items.filter((m) => m.planned_date)
 
   // Inactive people keep a row while they still have work in these days.
@@ -41,8 +41,9 @@ export function Plan({ plan, setPlan }: { plan: PlanView; setPlan: (plan: PlanVi
   const props = { days, items, rows: [...rows.values()], reload: loaded.reload }
   return (
     <main>
-      <Hero title={heading(plan, days)}><p>Who does what, and when</p></Hero>
+      <ProjectTop current="Timeline" reload={loaded.reload} />
       <div className="toolbar">
+        <PersonFilter />
         <div className="views" role="group" aria-label="View">
           {views.map((view) => (
             <button key={view} aria-pressed={view === plan.view} onClick={() => setPlan({ ...plan, view })}>{view[0].toUpperCase() + view.slice(1)}</button>
@@ -52,8 +53,8 @@ export function Plan({ plan, setPlan }: { plan: PlanView; setPlan: (plan: PlanVi
           <button onClick={() => setPlan({ ...plan, day: step(plan, -1) })}>Previous</button>
           <button onClick={() => setPlan({ ...plan, day: step(plan, 1) })}>Next</button>
         </div>
-        <PersonFilter />
-        <NewTask reload={loaded.reload} />
+        <h2>{heading(plan, days)}</h2>
+        <ViewSwitch current="Timeline" />
       </div>
       <LoadState loaded={loaded} />
       {loaded.data && (
@@ -146,7 +147,7 @@ function Week({ days, items, rows, reload }: ViewProps) {
         </table>
       </div>
       <section className="unplanned review" {...dropOn(null)}>
-        <h2><Icon>📥</Icon> Not planned</h2>
+        <h2><Icon>inbox</Icon> Not planned</h2>
         {unplanned.map((m) => <Item key={m.id} item={m} reload={reload} draggable={isAdmin} person />)}
         {!unplanned.length && <p className="note">Every micro task has a day</p>}
       </section>

@@ -41,12 +41,12 @@ export function People() {
 
   return (
     <main>
-      <Hero title="People"><p>Who is on the board, and what they may do</p></Hero>
+      <Hero title="Team" icon="people"><p>Who is on the board, and what they may do</p></Hero>
       <div className="toolbar"><button className="primary new-task" onClick={() => edit('new')}>Add person</button></div>
       <LoadState loaded={loaded} />
       {loaded.data && (
         <div className="panels"><section className="panel done">
-        <h2><Icon>👥</Icon> Team</h2>
+        <h2><Icon>people</Icon> Team</h2>
         <ul className="people">
           {editing === 'new' && <li>{personForm()}</li>}
           {loaded.data.map((user) => (

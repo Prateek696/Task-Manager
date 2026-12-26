@@ -5,11 +5,11 @@ import type pg from 'pg'
 import { allow, identify, login, logout, memberMaySendOnly, startSession } from './auth.ts'
 import { pool, transaction } from './db.ts'
 import { addPerson, hashPassword } from './people.ts'
-import { check, commentRules, editMicroRules, editPersonRules, editPostRules, editSprintRules, editTaskRules, emailKey, fail, findProblems, isDate, limitRules, newMicroRules, newPersonRules, newPostRules, newSprintRules, newTaskRules } from './validate.ts'
+import { check, commentRules, editMicroRules, editPersonRules, editPostRules, editSprintRules, editTaskRules, emailKey, fail, findProblems, isDate, limitRules, newMicroRules, newPersonRules, newPostRules, newSprintRules, newTaskRules, projectRules } from './validate.ts'
 
 type NewMicro = { title: string; assignee_email: string; planned_date?: string | null; estimate_hours?: number | null }
 type NewTask = {
-  external_ref?: string | null; type?: string; priority?: string; labels?: string[]; sprint_id?: number | null; title: string; description?: string | null; due_date?: string | null; micro_tasks?: NewMicro[] | null
+  external_ref?: string | null; type?: string; priority?: string; labels?: string[]; sprint_id?: number | null; project_id?: number | null; status?: string; title: string; description?: string | null; due_date?: string | null; micro_tasks?: NewMicro[] | null
 }
 
 const microColumns = `m.id, m.task_id, m.title, m.assignee_id, u.name as assignee_name, u.colour as assignee_colour,
@@ -40,6 +40,10 @@ async function checkSprint(db: pg.PoolClient, id: number | null | undefined) {
   const { rows } = await db.query('select state from sprints where id = $1 for share', [id])
   if (!rows[0]) throw fail(400, 'sprint_id: there is no such sprint')
   if (rows[0].state === 'closed') throw fail(409, 'This sprint is already completed')
+}
+
+async function checkProject(db: pg.PoolClient, id: number | null | undefined) {
+  if (id && !(await db.query('select 1 from projects where id = $1 for share', [id])).rowCount) throw fail(400, 'project_id: there is no such project')
 }
 
 const log = (db: pg.PoolClient, taskId: number, user: { id: number } | undefined, body: string) =>
@@ -169,12 +173,16 @@ api.post('/tasks', allow('admin', 'token'), async (req, res) => {
       const ref = task.external_ref?.trim() ?? null
       // Sending a saved task again must work, also after its sprint was completed.
       const known = ref && (await db.query('select 1 from tasks where external_ref = $1', [ref])).rowCount
-      if (!known) await checkSprint(db, task.sprint_id)
+      if (!known) {
+        await checkSprint(db, task.sprint_id)
+        await checkProject(db, task.project_id)
+        if (task.status === 'done' && task.micro_tasks?.length) throw fail(409, 'Finish all micro tasks first')
+      }
       const inserted = await db.query(
-        `insert into tasks (external_ref, title, description, due_date, type, priority, sprint_id, labels, rank)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, ${lastRank})
+        `insert into tasks (external_ref, title, description, due_date, type, priority, sprint_id, labels, project_id, status, rank)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, ${lastRank})
          on conflict (external_ref) do nothing returning id`,
-        [ref, task.title.trim(), task.description ?? '', task.due_date, task.type ?? 'task', task.priority ?? 'medium', task.sprint_id, cleanLabels(task.labels ?? [])],
+        [ref, task.title.trim(), task.description ?? '', task.due_date, task.type ?? 'task', task.priority ?? 'medium', task.sprint_id, cleanLabels(task.labels ?? []), task.project_id, task.status ?? 'todo'],
       )
       const created = inserted.rows.length > 0
       const { id } = created ? inserted.rows[0] : (await db.query('select id from tasks where external_ref = $1', [ref])).rows[0]
@@ -195,6 +203,7 @@ api.patch('/tasks/:id', allow('admin', 'member'), async (req, res) => {
   await transaction(async (db) => {
     const id = Number(req.params.id)
     await checkSprint(db, req.body.sprint_id)
+    await checkProject(db, req.body.project_id)
     const task = await lockTask(db, id)
     const micro = await db.query('select assignee_id, done_at from micro_tasks where task_id = $1', [task.id])
     if (res.locals.role === 'member' && !micro.rows.some((m) => m.assignee_id === res.locals.user.id)) {
@@ -206,13 +215,14 @@ api.patch('/tasks/:id', allow('admin', 'member'), async (req, res) => {
     if (next.status === 'done' && micro.rows.some((m) => !m.done_at)) throw fail(409, 'Finish all micro tasks first')
     await db.query(
       `update tasks set title = $2, description = $3, due_date = $4, status = $5, type = $6, priority = $7, sprint_id = $8,
-         labels = $9, blocked = $10,
+         labels = $9, blocked = $10, project_id = $11,
          updated_at = now() where id = $1`,
       [task.id, next.title.trim(), next.description ?? '', next.due_date, next.status, next.type, next.priority, next.sprint_id,
-        next.labels, next.blocked],
+        next.labels, next.blocked, next.project_id],
     )
     if ('before_id' in req.body) await place(db, task.id, req.body.before_id)
     const sprint = async () => (await db.query('select name from sprints where id = $1', [next.sprint_id])).rows[0].name
+    const project = async () => (await db.query('select name from projects where id = $1', [next.project_id])).rows[0].name
     const changes = [
       next.status !== task.status && `moved it from ${statusNames[task.status]} to ${statusNames[next.status]}`,
       next.title.trim() !== task.title && `renamed it from "${task.title}"`,
@@ -223,6 +233,7 @@ api.patch('/tasks/:id', allow('admin', 'member'), async (req, res) => {
       next.labels.join() !== task.labels.join() && (next.labels.length ? `set the labels to ${next.labels.join(', ')}` : 'removed the labels'),
       next.blocked !== task.blocked && (next.blocked ? `marked it as blocked: ${next.blocked}` : 'removed the blocked mark'),
       next.sprint_id !== task.sprint_id && (next.sprint_id ? `moved it to ${await sprint()}` : 'moved it to the backlog'),
+      next.project_id !== task.project_id && (next.project_id ? `moved it to the project ${await project()}` : 'took it out of its project'),
     ]
     for (const change of changes) if (change) await log(db, task.id, res.locals.user, change)
   })
@@ -445,13 +456,82 @@ api.get('/plan', allow('admin', 'member', 'token'), async (req, res) => {
   const { from, to } = req.query
   if (!isDate(from) || !isDate(to) || from > to) throw fail(400, 'from and to: must be dates like 2027-01-08, with from first')
   const { rows } = await pool.query(
-    `select ${microColumns}, t.title as task_title
+    `select ${microColumns}, t.title as task_title, t.project_id
      from micro_tasks m join users u on u.id = m.assignee_id join tasks t on t.id = m.task_id
      where m.planned_date between $1 and $2 or m.planned_date is null
      order by m.planned_date, m.task_id, m.position, m.id`,
     [from, to],
   )
   res.json(rows)
+})
+
+api.get('/projects', allow('admin', 'member', 'token'), async (_req, res) => {
+  res.json((await pool.query('select * from projects order by id')).rows)
+})
+
+const projectColours = ['#0c66e4', '#505f79', '#1f845a', '#8438b0', '#b65c02', '#206a83']
+
+api.post('/projects', allow('admin'), async (req, res) => {
+  check(findProblems(req.body, projectRules, ['name']))
+  const { rows } = await pool.query(
+    'insert into projects (name, description, colour) values ($1, $2, ($3::text[])[1 + (select count(*) from projects) % $4]) returning id',
+    [req.body.name.trim(), req.body.description?.trim() ?? '', projectColours, projectColours.length],
+  )
+  res.status(201).json(rows[0])
+})
+
+api.patch('/projects/:id', allow('admin'), async (req, res) => {
+  check(findProblems(req.body, projectRules, []))
+  const { rowCount } = await pool.query('update projects set name = coalesce($2, name), description = coalesce($3, description) where id = $1',
+    [req.params.id, req.body.name?.trim(), req.body.description?.trim()])
+  if (!rowCount) throw fail(404, 'This project no longer exists')
+  res.status(204).end()
+})
+
+/** Its tasks and files stay, without a project. */
+api.delete('/projects/:id', allow('admin'), async (req, res) => {
+  const { rowCount } = await pool.query('delete from projects where id = $1', [req.params.id])
+  if (!rowCount) throw fail(404, 'This project no longer exists')
+  res.status(204).end()
+})
+
+api.get('/files', allow('admin', 'member'), async (_req, res) => {
+  const { rows } = await pool.query(
+    'select f.id, f.project_id, f.user_id, f.name, f.size, f.created_at, u.name as user_name from files f join users u on u.id = f.user_id order by f.id desc')
+  res.json(rows)
+})
+
+api.post('/files', allow('admin', 'member'), express.raw({ type: 'application/octet-stream', limit: '5mb' }), async (req, res) => {
+  let name = ''
+  try {
+    name = decodeURIComponent(req.get('x-file-name') ?? '').trim()
+  } catch {} // an empty name is refused below
+  if (!name || name.length > 200 || /[\0-\x1f/\\]/.test(name)) throw fail(400, 'The file needs a normal name')
+  if (!Buffer.isBuffer(req.body) || !req.body.length) throw fail(400, 'This file is empty')
+  const project = req.query.project ? Number(req.query.project) : null
+  if (project !== null && !(Number.isInteger(project) && project > 0 && project < 1e9)) throw fail(400, 'project: must be the number of a project')
+  const id = await transaction(async (db) => {
+    await checkProject(db, project)
+    const { rows } = await db.query('insert into files (project_id, user_id, name, size, data) values ($1, $2, $3, $4, $5) returning id',
+      [project, res.locals.user.id, name, req.body.length, req.body])
+    return rows[0].id
+  })
+  res.status(201).json({ id })
+})
+
+/** Always a download, never shown as a page: a file could contain a script. */
+api.get('/files/:id', allow('admin', 'member'), async (req, res) => {
+  const { rows } = await pool.query('select name, data from files where id = $1', [req.params.id])
+  if (!rows[0]) throw fail(404, 'This file no longer exists')
+  res.attachment(rows[0].name).type('application/octet-stream').set('X-Content-Type-Options', 'nosniff').send(rows[0].data)
+})
+
+api.delete('/files/:id', allow('admin', 'member'), async (req, res) => {
+  const { rows } = await pool.query('select user_id from files where id = $1', [req.params.id])
+  if (!rows[0]) throw fail(404, 'This file no longer exists')
+  if (res.locals.role === 'member' && rows[0].user_id !== res.locals.user.id) throw fail(403, 'You can delete only your own files')
+  await pool.query('delete from files where id = $1', [req.params.id])
+  res.status(204).end()
 })
 
 // 403, not 404, for the token: it may not call anything that is not listed above.
@@ -467,6 +547,7 @@ const onError: ErrorRequestHandler = (err, _req, res, next) => {
   if (res.headersSent) return next(err)
   const status = err.status ?? 500
   if (status >= 500) console.error(err)
+  if (status === 413) err.message = 'This is too big. A file can be at most 5 MB.'
   res.status(status).json({ error: status >= 500 ? 'Something went wrong on the server. Try again.' : err.message })
 }
 app.use(onError)

@@ -1,11 +1,18 @@
 import { createContext, type DragEvent, type FormEvent, type MouseEvent, type ReactNode, useContext, useEffect, useRef, useState } from 'react'
-import { api, isLate, type Loaded, type Me, type Micro, type Person, type Priority, type Sprint, type Task, type TaskType } from './api.ts'
+import { api, isLate, type Loaded, type Me, type Micro, type Person, type Priority, type Project, shortDay, type Sprint, type Status, today, type Task, type TaskType } from './api.ts'
 
 export type AppState = {
   me: Me
   people: Person[]
   sprints: Sprint[]
   reloadSprints: () => void
+  search: string // typed in the top bar, used by the board
+  tasks: Loaded<Task[]>
+  projects: Loaded<Project[]>
+  project: Project | null // the one being looked at, or null for all of them
+  setProject: (id: number | null) => void
+  starred: number[]
+  star: (id: number) => void
   person: number | null // the person filter, shared by the board and the plan
   setPerson: (id: number | null) => void
   loggedOut: () => void
@@ -47,18 +54,137 @@ const priorities: Record<Priority, [mark: string, name: string]> = { high: ['▲
 export const TypeIcon = ({ type }: { type: TaskType }) => (
   <span className={`type ${type}`} role="img" aria-label={types[type][1]} title={types[type][1]}>{types[type][0]}</span>
 )
+// Windows has no flag emojis, so these are small drawings.
+const flags: Record<string, ReactNode> = {
+  brazil: <><path fill="#1f9d4b" d="M0 0h20v14H0z" /><path fill="#ffd93b" d="m10 1.5 8 5.5-8 5.5L2 7z" /><circle cx="10" cy="7" r="3" fill="#1b3f8f" /></>,
+  angola: <><path fill="#cc2936" d="M0 0h20v7H0z" /><path fill="#111" d="M0 7h20v7H0z" /><circle cx="10" cy="7" r="2.2" fill="#f7d13a" /></>,
+  bangladesh: <><path fill="#0b6b4f" d="M0 0h20v14H0z" /><circle cx="9" cy="7" r="4" fill="#e8364f" /></>,
+  nepal: <><path fill="#fff" d="M0 0h20v14H0z" /><path fill="#dc2440" stroke="#1c3f94" d="m5 1 8 5.5H8l5 6.5H5z" /></>,
+  mozambique: <><path fill="#0a8f5a" d="M0 0h20v5H0z" /><path fill="#fff" d="M0 4.3h20v5.4H0z" /><path fill="#111" d="M0 5h20v4H0z" /><path fill="#f7d13a" d="M0 9.7h20V14H0z" /><path fill="#d3263c" d="m0 0 8 7-8 7z" /></>,
+  'south africa': <><path fill="#e0402f" d="M0 0h20v5H0z" /><path fill="#1c3f94" d="M0 9h20v5H0z" /><path fill="none" stroke="#fff" strokeWidth="5" d="m0-1 9 8-9 8M9 7h11" /><path fill="none" stroke="#0a8f5a" strokeWidth="3" d="m0-1 9 8-9 8M9 7h11" /><path fill="#111" d="m0 3 5 4-5 4z" /></>,
+  india: <><path fill="#ff9b3d" d="M0 0h20v5H0z" /><path fill="#fff" d="M0 4.7h20v4.6H0z" /><path fill="#1f9d4b" d="M0 9.3h20V14H0z" /><circle cx="10" cy="7" r="1.6" fill="none" stroke="#1b3f8f" /></>,
+}
+const namedLabels: Record<string, string> = { marketing: '#6b3fc4', editing: '#6b3fc4', production: '#0c66e4', content: '#0c66e4', review: '#b65c02', 'ad campaign': '#1f845a', design: '#ae3f9c' }
 const labelColours = ['#0c66e4', '#1f845a', '#b65c02', '#5e4db2', '#ae4787', '#206a83']
 /** The same label always has the same colour. */
-const labelColour = (label: string) => labelColours[[...label].reduce((sum, c) => sum + c.codePointAt(0)!, 0) % labelColours.length]
+export const labelColour = (label: string) => flags[label] ? 'var(--medium)' : namedLabels[label] ?? labelColours[[...label].reduce((sum, c) => sum + c.codePointAt(0)!, 0) % labelColours.length]
 export const Labels = ({ task }: { task: Task }) => task.labels.map((label) => (
-  <span key={label} className="chip label" style={{ '--colour': labelColour(label) } as React.CSSProperties}>{label}</span>
+  <span key={label} className="chip label" style={{ '--colour': labelColour(label) } as React.CSSProperties}>
+    {flags[label] ? <svg className="flag" viewBox="0 0 20 14" aria-hidden="true">{flags[label]}</svg> : <Icon>layers</Icon>} {label}
+  </span>
 ))
-/** The coloured band at the top of every page. */
-export const Hero = ({ title, children }: { title: string; children: ReactNode }) => (
-  <div className="hero"><h1>{title}</h1>{children}</div>
+const Progress = ({ label, done, total }: { label: string; done: number; total: number }) => (
+  <div className="hero-progress">
+    <span title="Finished tasks out of all tasks">{label} <Icon>info</Icon></span>
+    <div><strong>{total ? Math.floor((done / total) * 100) : 0}%</strong><progress max={total || 1} value={done} aria-label={label} /></div>
+  </div>
 )
-/** A picture beside a word, which screen readers skip. */
-export const Icon = ({ children }: { children: string }) => <span className="icon" aria-hidden="true">{children}</span>
+/** The band at the top of every page. */
+export const Hero = ({ title, icon, done = 0, total = 0, children }: { title: string; icon: string; done?: number; total?: number; children: ReactNode }) => (
+  <div className="hero">
+    <span className="tile"><Icon>{icon}</Icon></span>
+    <div className="grow"><h1>{title}</h1>{children}</div>
+    {total > 0 && <Progress label="Tasks done" done={done} total={total} />}
+  </div>
+)
+export const Tile = ({ project }: { project: Project }) => (
+  <span className="tile" style={{ '--colour': project.colour } as React.CSSProperties} aria-hidden="true">{projectCode(project.name)}</span>
+)
+
+/** The top of the board, list, timeline, updates and files of a project. */
+export function ProjectTop({ current, reload }: { current: string; reload?: () => void }) {
+  const { people, project, tasks, starred, star } = useApp()
+  const mine = tasks.data?.filter((t) => !project || t.project_id === project.id) ?? []
+  const isStarred = project !== null && starred.includes(project.id)
+  return (
+    <>
+      <div className="hero">
+        {project ? <Tile project={project} /> : <span className="tile"><Icon>grid</Icon></span>}
+        <div className="grow">
+          <h1>{project?.name ?? 'All projects'} {project && (
+            <button className="star" aria-pressed={isStarred} aria-label="Star" title="Show this project first in the menu" onClick={() => star(project.id)}><Icon>star</Icon></button>
+          )}</h1>
+          <p>{project ? project.description : 'Every task on the board'}</p>
+        </div>
+        <Progress label="Project Progress" done={mine.filter((t) => t.status === 'done').length} total={mine.length} />
+      </div>
+      <div className="tab-row">
+        <div className="tabs" role="group" aria-label="Views">
+          {[['Board', 'columns', '/'], ['List', 'list', '/backlog'], ['Timeline', 'calendar', '/plan'], ['Updates', 'pulse', '/updates'], ['Files', 'file', '/files']].map(([name, icon, to]) => (
+            <Link key={name} to={to} aria-current={name === current ? 'page' : undefined}><Icon>{icon}</Icon> {name}</Link>
+          ))}
+        </div>
+        <span className="faces" title={people.map((p) => p.name).join(', ')}>
+          {people.slice(0, 3).map((p) => <Avatar key={p.id} {...p} />)}
+          {people.length > 3 && <span className="avatar more">+{people.length - 3}</span>}
+        </span>
+        <NewTask reload={reload} more />
+      </div>
+    </>
+  )
+}
+
+/** A button that opens a small list, which closes when the focus leaves it or something in it is chosen. */
+export const Menu = ({ label, face, className = '', children }: { label: string; face: ReactNode; className?: string; children: ReactNode }) => (
+  <details className={`menu ${className}`} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && (e.currentTarget.open = false)}
+    onKeyDown={(e) => e.key === 'Escape' && (e.currentTarget.open = false)}
+    onClick={(e) => (e.target as Element).closest('a') && (e.currentTarget.open = false)}>
+    <summary aria-label={label}>{face}</summary>
+    <div>{children}</div>
+  </details>
+)
+/** A dropdown with a picture in front. */
+export const Pick = ({ icon, label, ...props }: { icon: string; label: string } & React.ComponentProps<'select'>) => (
+  <span className="pick"><Icon>{icon}</Icon><select aria-label={label} {...props} /></span>
+)
+/** The three pictures on the right that change the view. */
+export const ViewSwitch = ({ current }: { current: string }) => (
+  <div className="switch" role="group" aria-label="Change the view">
+    {[['Board', 'columns', '/'], ['List', 'list', '/backlog'], ['Timeline', 'calendar', '/plan']].map(([name, icon, to]) => (
+      <Link key={name} to={to} aria-label={name} title={name} aria-current={name === current ? 'page' : undefined}><Icon>{icon}</Icon></Link>
+    ))}
+  </div>
+)
+const circle = 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z'
+/** Two letters: QT for Quick Transfer, MK for Marketing. */
+const projectCode = (name: string) => (/\s/.test(name) ? initials(name) : (name[0] + (name.slice(1).replace(/[aeiou]/gi, '')[1] ?? name[1] ?? '')).toUpperCase())
+const drawings: Record<string, string> = {
+  home: 'M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z',
+  info: `${circle}M12 11v5M12 8h.01`,
+  grid: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
+  columns: 'M4 4h6v16H4zM14 4h6v16h-6z',
+  folder: 'M3 6h6l2 3h10v11H3z',
+  file: 'M6 3h8l5 5v13H6zM14 3v5h5M9 13h6M9 17h6',
+  pulse: 'M2 12h4l3-8 5 16 3-8h5',
+  star: 'M12 3l2.7 5.8 6.3.8-4.6 4.4 1.2 6.3L12 17.200l-5.600 3.100 1.200-6.300L3 9.600l6.300-.800z',
+  filter: 'M3 5h18l-7 8v6l-4 2v-8z',
+  tag: 'M3 11V4h7l11 11-7 7zM7.500 8h.01',
+  layers: 'M12 3l9 5-9 5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5',
+  check: 'M5 12l5 5 9-10',
+  down: 'M6 9l6 6 6-6',
+  search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4',
+  board: 'M4 4h6v16H4zM14 4h6v10h-6z',
+  list: 'M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01',
+  calendar: 'M4 5h16v16H4zM4 10h16M8 3v4M16 3v4',
+  chat: 'M4 4h16v12H9l-5 5z',
+  bell: 'M6 16v-6a6 6 0 0 1 12 0v6l2 2H4zM10 21h4',
+  people: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1M16 3.5a4 4 0 0 1 0 7M18 14.5a6 6 0 0 1 4 5.5v1',
+  person: 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0',
+  clock: `${circle}M12 7v5l3 2`,
+  blocked: `${circle}M5.6 5.6l12.8 12.8`,
+  edit: 'M4 20h4L19 9l-4-4L4 16z',
+  inbox: 'M4 13l3-9h10l3 9v7H4zM4 13h5l1 3h4l1-3h5',
+  warning: 'M12 4L2.5 20h19zM12 10v4M12 17h.01',
+  flag: 'M5 21V4h13l-3 4 3 4H5',
+  todo: circle,
+  in_progress: `${circle}|M10 8.5l5.5 3.5-5.5 3.5z`,
+  review: `${circle}M12 7v5l3 2`,
+  done: `${circle}|M8 12l3 3 5-6`,
+}
+/** A line drawing by its name, or a sign such as + as it is. Screen readers skip it. */
+export const Icon = ({ children }: { children: string }) => (
+  <span className="icon" aria-hidden="true">{drawings[children] ? <svg viewBox="0 0 24 24">{drawings[children].split('|').map((d) => <path key={d} d={d} />)}</svg> : children}</span>
+)
 export const PriorityIcon = ({ priority }: { priority: Priority }) => (
   <span className={`priority ${priority}`} title="Priority"><Icon>{priorities[priority][0]}</Icon> {priorities[priority][1]}<span className="hidden"> priority</span></span>
 )
@@ -77,16 +203,43 @@ export function SprintSelect({ value, ...props }: { value?: number | null } & Om
 }
 
 export function PersonFilter() {
-  const { people, person, setPerson } = useApp()
+  const { me, people, person, setPerson } = useApp()
   return (
-    <div className="filter" role="group" aria-label="Show work for">
-      <button aria-pressed={person === null} onClick={() => setPerson(null)}>Everyone</button>
-      {people.map((p) => (
-        <button key={p.id} aria-pressed={person === p.id} onClick={() => setPerson(p.id)}>
-          <Avatar {...p} /> <span className={person === p.id ? '' : 'hidden'}>{p.name}</span>
-        </button>
+    <Pick icon="person" label="Show work for" value={person ?? ''} onChange={(e) => setPerson(Number(e.target.value) || null)}>
+      <option value="">Assignee</option>
+      {people.map((p) => <option key={p.id} value={p.id}>{p.name}{p.id === me.id && ' (me)'}</option>)}
+    </Pick>
+  )
+}
+
+export function ProjectSelect({ value, ...props }: { value?: number | null } & Omit<React.ComponentProps<'select'>, 'value'>) {
+  const { projects } = useApp()
+  return (
+    <select {...props} {...(props.onChange ? { value: value ?? '' } : { defaultValue: value ?? '' })}>
+      <option value="">No project</option>
+      {projects.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+    </select>
+  )
+}
+
+const byDate = (a: string | null, b: string | null) => (a ?? '9').localeCompare(b ?? '9') // no date goes last
+export type Work = { micro: Micro; task: Task }
+/** The open micro tasks of one person, the earliest first. */
+export const myOpenWork = (tasks: Task[], me: number): Work[] =>
+  tasks.flatMap((task) => task.micro_tasks.filter((m) => !m.done_at && m.assignee_id === me).map((micro) => ({ micro, task })))
+    .sort((a, b) => byDate(a.micro.planned_date, b.micro.planned_date))
+export function MyWorkList({ work }: { work: Work[] }) {
+  const { tasks } = useApp()
+  return (
+    <ul className="micros">
+      {work.map(({ micro, task }) => (
+        <li key={micro.id}>
+          <Tick micro={micro} reload={tasks.reload} />
+          <div className="grow">{micro.title}<small><Link to={`/tasks/${task.id}`}>TB-{task.id} {task.title}</Link></small></div>
+          <span className={isLate(micro) ? 'late' : ''}>{isLate(micro) && 'Late, '}{micro.planned_date === null ? 'No date' : micro.planned_date === today() ? 'Today' : shortDay(micro.planned_date)}</span>
+        </li>
       ))}
-    </div>
+    </ul>
   )
 }
 
@@ -230,13 +383,13 @@ export const readMicros = (form: FormData, people: Person[]) => {
 
 /** Adds a task with only a title, and stays open for the next one. */
 export function QuickAdd({ sprint, reload }: { sprint: number | null; reload: () => void }) {
-  const { me } = useApp()
+  const { me, project } = useApp()
   const [added, setAdded] = useState<number | null>(null) // null when closed; a new key empties the box
   if (me.role !== 'admin') return null
   if (added === null) return <button className="link quick-add" onClick={() => setAdded(0)}>+ Add task</button>
   return (
     <Form key={added} className="quick-form" submit="Add" cancel={() => setAdded(null)} onSave={async (form) => {
-      await api('POST', '/tasks', { tasks: [{ title: form.get('quick_title'), sprint_id: sprint }] })
+      await api('POST', '/tasks', { tasks: [{ title: form.get('quick_title'), sprint_id: sprint, project_id: project?.id ?? null }] })
       setAdded(added + 1)
       reload()
     }}>
@@ -256,34 +409,47 @@ export function dropBefore(e: DragEvent): number | null {
   return next ? Number((next as HTMLElement).dataset.task) : null
 }
 
-/** `sprint` is the one chosen when the form opens. */
-export function NewTask({ reload, sprint }: { reload: () => void; sprint?: number }) {
+export function NewTask({ reload, more }: { reload?: () => void; more?: boolean }) {
   const { me } = useApp()
   const [open, setOpen] = useState(false)
   if (me.role !== 'admin') return null
   return (
     <>
-      <button className="primary new-task" title="Shortcut: C" data-key="c" onClick={() => setOpen(true)}><Icon>+</Icon> Create</button>
-      {open && <NewTaskDialog close={() => setOpen(false)} reload={reload} sprint={sprint} />}
+      <button className="primary new-task" title="Shortcut: C" data-key="c" onClick={() => setOpen(true)}><Icon>+</Icon> Add Task</button>
+      {more && (
+        <Menu className="more-tasks" label="More to add" face={<Icon>down</Icon>}>
+          <Link to="/projects">New project</Link>
+          <Link to="/backlog">New sprint</Link>
+        </Menu>
+      )}
+      {open && <NewTaskDialog close={() => setOpen(false)} reload={reload} />}
     </>
   )
 }
 
-function NewTaskDialog({ close, reload, sprint }: { close: () => void; reload: () => void; sprint?: number }) {
-  const { people } = useApp()
-  const [rows, setRows] = useState([0])
+/** `status` is the column the task starts in. */
+export function NewTaskDialog({ close, reload, status = 'todo' }: { close: () => void; reload?: () => void; status?: Status }) {
+  const { people, project, sprints, tasks } = useApp()
+  const sprint = sprints.find((s) => s.state === 'active')?.id
+  const [rows, setRows] = useState(status === 'done' ? [] : [0]) // finished work has no open micro tasks
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => dialog.current!.showModal(), [])
   return (
     <dialog ref={dialog} aria-labelledby="new-task" onClose={close} onCancel={(e) => !okToLeave() && e.preventDefault()}>
-      <h2 id="new-task">Create task</h2>
+      <h2 id="new-task">Add task</h2>
       <Form submit="Create" cancel={close} onSave={async (form) => {
-        await api('POST', '/tasks', { tasks: [{ ...readTask(form), sprint_id: Number(form.get('sprint')) || null, micro_tasks: readMicros(form, people) }] })
+        await api('POST', '/tasks', { tasks: [{
+          ...readTask(form), status, project_id: Number(form.get('project')) || null, sprint_id: Number(form.get('sprint')) || null, micro_tasks: readMicros(form, people),
+        }] })
+        tasks.reload()
         close()
-        reload()
+        reload?.()
       }}>
         <TaskFields />
-        <label>Sprint <SprintSelect name="sprint" value={sprint} /></label>
+        <div className="micro-fields pairs">
+          <label>Project <ProjectSelect name="project" value={project?.id} /></label>
+          <label>Sprint <SprintSelect name="sprint" value={sprint} /></label>
+        </div>
         <h3>Micro tasks</h3>
         {rows.map((row) => (
           <div className="micro-row" key={row}>

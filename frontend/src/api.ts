@@ -16,21 +16,24 @@ export type Micro = {
   id: number; task_id: number; title: string; assignee_id: number; assignee_name: string; assignee_colour: string
   planned_date: string | null; done_at: string | null
 }
-export type PlanItem = Micro & { task_title: string }
+export type PlanItem = Micro & { task_title: string; project_id: number | null }
+export type Project = { id: number; name: string; description: string; colour: string }
+export type ProjectFile = { id: number; project_id: number | null; user_id: number; user_name: string; name: string; size: number; created_at: string }
 export type Task = {
   id: number; title: string; description: string; status: Status; due_date: string | null; micro_tasks: Micro[]
-  type: TaskType; priority: Priority; sprint_id: number | null; updated_at: string
+  type: TaskType; priority: Priority; sprint_id: number | null; project_id: number | null; updated_at: string
   labels: string[]
   blocked: string | null // why it is stuck
 }
 
 export async function api<T = void>(method: string, path: string, body?: unknown): Promise<T> {
   let res: Response
+  const file = body instanceof File
   try {
     res = await fetch(`/api${path}`, {
       method,
-      headers: body ? { 'Content-Type': 'application/json' } : {},
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: file ? { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(body.name) } : body ? { 'Content-Type': 'application/json' } : {},
+      body: file ? body : body === undefined ? undefined : JSON.stringify(body),
     })
   } catch {
     throw new Error('Could not reach the server. Check your connection.')

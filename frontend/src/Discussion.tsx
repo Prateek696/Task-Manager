@@ -26,10 +26,10 @@ export function Discussion() {
   )
   return (
     <main className="discussion">
-      <Hero title="Discussion"><p>Stuck on something? Ask here. Everyone on the board can see it and reply.</p></Hero>
+      <Hero title="Discussion" icon="chat"><p>Stuck on something? Ask here. Everyone on the board can see it and reply.</p></Hero>
       <div className="panels">
         <section className="panel activity dates">
-          <h2><Icon>✏️</Icon> Ask a question</h2>
+          <h2><Icon>edit</Icon> Ask a question</h2>
           <WriteBox submit="Ask" label="What are you having difficulty with?" send={send} />
         </section>
       </div>

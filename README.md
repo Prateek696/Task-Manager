@@ -56,7 +56,7 @@ or set the person inactive or active. Both a reset and setting someone inactive 
 
 ## Sprints
 
-Admins create sprints on the Backlog page, put tasks in them, and start one at a time. The Board then shows only that sprint,
+Admins create sprints on the List page, put tasks in them, and start one at a time. The Board then shows only that sprint,
 and All work shows everything. Completing a sprint sends its unfinished tasks back to the backlog. Without a running sprint,
 the Board shows all tasks except those finished in an earlier sprint.
 
@@ -65,7 +65,9 @@ the Board shows all tasks except those finished in an earlier sprint.
 - **Blocked:** anyone with work in a task can mark it as blocked and say why. Moving it to Done removes the mark.
 - **Limits:** an admin can set how many tasks a column should have at most. Going over it shows a warning and stops nobody.
 - **Order:** drag a card or a backlog row up or down. Everyone sees the same order.
-- **Shortcuts:** `/` goes to the search box and `C` creates a task.
+- **Projects:** each has its own board, list, timeline and files. Search looks through all of them.
+- **Files:** at most 5 MB each, kept in the database, so they are in the backups too.
+- **Shortcuts:** `/` or `Ctrl K` goes to the search box and `C` creates a task.
 - **Discussion:** anyone can ask for help, everyone can reply, and the writer or an admin marks it as solved.
 - **Updates:** shows each person what others did on the tasks where they have work, and new messages in Discussion. There are no emails.
 

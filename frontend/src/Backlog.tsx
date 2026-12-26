@@ -1,11 +1,10 @@
 import { type DragEvent, useState } from 'react'
-import { addDays, api, count, shortDay, type Sprint, type Task, today, useLoad } from './api.ts'
+import { addDays, api, count, shortDay, type Sprint, type Task, today } from './api.ts'
 import { Assignees, columns, OpenTask } from './Board.tsx'
-import { dropBefore, Form, Hero, Labels, Link, LoadState, NewTask, okToLeave, PersonFilter, PriorityIcon, QuickAdd, SprintSelect, TypeIcon, useApp } from './ui.tsx'
+import { dropBefore, Form, Labels, Link, LoadState, okToLeave, PersonFilter, PriorityIcon, QuickAdd, SprintSelect, TypeIcon, useApp, ProjectTop, ViewSwitch } from './ui.tsx'
 
 export function Backlog({ openId }: { openId: number | null }) {
-  const { me, person, sprints, reloadSprints, loggedOut, save } = useApp()
-  const loaded = useLoad<Task[]>('/tasks', loggedOut)
+  const { me, person, project, sprints, reloadSprints, tasks: loaded, save } = useApp()
   const isAdmin = me.role === 'admin'
   const [form, setForm] = useState<{ id: number; start: boolean } | null>(null)
   const [drop, setDrop] = useState<number | null>(null)
@@ -20,7 +19,8 @@ export function Backlog({ openId }: { openId: number | null }) {
   const tasksIn = (sprint: number | null) => (loaded.data ?? []).filter((t) =>
     // A completed sprint keeps its finished work. Anything reopened since is in the backlog again.
     (sprint ? t.sprint_id === sprint : t.status !== 'done' && !ids.has(t.sprint_id!)))
-  const shown = (tasks: Task[]) => tasks.filter((t) => person === null || t.micro_tasks.some((m) => m.assignee_id === person))
+  const inProject = (tasks: Task[]) => tasks.filter((t) => !project || t.project_id === project.id)
+  const shown = (tasks: Task[]) => inProject(tasks).filter((t) => person === null || t.micro_tasks.some((m) => m.assignee_id === person))
   const plan = (task: Task, body: { sprint_id?: number | null; before_id?: number | null }) => save('PATCH', `/tasks/${task.id}`, body, loaded.reload)
 
   const list = (sprint: number | null, empty: string) => {
@@ -84,8 +84,8 @@ export function Backlog({ openId }: { openId: number | null }) {
 
   return (
     <main>
-      <Hero title="Backlog"><p>Choose what to work on next. Drag a task up, down or into a sprint.</p></Hero>
-      <div className="toolbar"><PersonFilter /><NewTask reload={loaded.reload} /></div>
+      <ProjectTop current="List" />
+      <div className="toolbar"><PersonFilter /><ViewSwitch current="List" /></div>
       <LoadState loaded={loaded} />
       {loaded.data && (
         <div className="board">
@@ -98,7 +98,7 @@ export function Backlog({ openId }: { openId: number | null }) {
                   <div className="sprint-top">
                     <h2>{s.name}</h2>
                     {s.state === 'active' && <span className="lozenge in_progress">Running</span>}
-                    <small>{s.start_date && s.end_date && `${shortDay(s.start_date)} to ${shortDay(s.end_date)}, `}{tasks.length ? `${tasks.filter((t) => t.status === 'done').length} of ${count(tasks.length, 'task')} done` : 'No tasks yet'}</small>
+                    <small>{s.start_date && s.end_date && `${shortDay(s.start_date)} to ${shortDay(s.end_date)}, `}{inProject(tasks).length ? `${inProject(tasks).filter((t) => t.status === 'done').length} of ${count(inProject(tasks).length, 'task')} done` : 'No tasks yet'}</small>
                     {isAdmin && form?.id !== s.id && (
                       <div className="actions">
                         <button aria-label={`Edit ${s.name}`} onClick={() => edit(false)}>Edit</button>
@@ -118,7 +118,7 @@ export function Backlog({ openId }: { openId: number | null }) {
             <section className="sprint dates" aria-label="Backlog" {...dropOn(null)}>
               <div className="sprint-top">
                 <h2>Backlog</h2>
-                <small>{count(tasksIn(null).length, 'task')}</small>
+                <small>{count(inProject(tasksIn(null)).length, 'task')}</small>
                 {isAdmin && (
                   <div className="actions">
                     <button onClick={() => save('POST', '/sprints', { name: `Sprint ${nextNumber}` }, reload)}>Create sprint</button>

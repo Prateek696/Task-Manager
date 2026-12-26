@@ -438,6 +438,49 @@ test('the last active admin cannot be removed', async () => {
   assert.equal((await call(admin, 'GET', '/api/me')).body.role, 'admin')
 })
 
+test('projects and files follow the rules', async () => {
+  assert.equal((await call(asha, 'POST', '/api/projects', { name: 'Mine' })).status, 403)
+  assert.equal((await call(admin, 'POST', '/api/projects', { name: ' ' })).status, 400)
+  const { id } = (await call(admin, 'POST', '/api/projects', { name: 'Quick', description: 'Ads' })).body
+  const other = (await call(admin, 'POST', '/api/projects', { name: 'Other' })).body.id
+  assert.equal((await call(admin, 'PATCH', `/api/projects/${id}`, { name: 'Quick Transfer' })).status, 204)
+  const mine = (await call(asha, 'GET', '/api/projects')).body.find((p: any) => p.id === id)
+  assert.deepEqual([mine.name, mine.description], ['Quick Transfer', 'Ads'])
+
+  const task = await newTask({ project_id: id, status: 'review' })
+  assert.deepEqual([task.project_id, task.status], [id, 'review'])
+  const post = (extra: object) => call(admin, 'POST', '/api/tasks', { tasks: [{ title: 'X', ...extra }] })
+  assert.equal((await post({ project_id: 99999 })).status, 400)
+  assert.equal((await post({ status: 'done', micro_tasks: [{ title: 'a', assignee_email: 'asha@example.com' }] })).status, 409)
+  assert.equal((await post({ status: 'done' })).status, 201)
+  assert.equal((await call(admin, 'PATCH', `/api/tasks/${task.id}`, { project_id: other })).status, 204)
+  assert.equal((await call(asha, 'PATCH', `/api/tasks/${task.id}`, { project_id: id })).status, 403)
+
+  const upload = (who: Who, name: string, body: Buffer | string, project = other) => fetch(`${base}/api/files?project=${project}`, {
+    method: 'POST', headers: { ...who, 'content-type': 'application/octet-stream', 'x-file-name': encodeURIComponent(name) }, body: body as string,
+  })
+  const page = '<script>alert(1)</script>\u0000'
+  const saved = await upload(asha, 'नोट.html', page)
+  assert.equal(saved.status, 201)
+  const file = (await saved.json() as any).id
+  const got = await fetch(`${base}/api/files/${file}`, { headers: ben })
+  assert.equal(await got.text(), page)
+  assert.equal(got.headers.get('content-type'), 'application/octet-stream')
+  assert.match(got.headers.get('content-disposition')!, /^attachment/)
+  assert.equal((await upload(asha, '../x', 'a')).status, 400)
+  assert.equal((await upload(asha, 'x.txt', '')).status, 400)
+  assert.equal((await upload(asha, 'x.txt', 'a', 99999)).status, 400)
+  assert.equal((await upload(asha, 'big.bin', Buffer.alloc(5 * 1024 * 1024 + 1))).status, 413)
+  assert.equal((await fetch(`${base}/api/files/${file}`)).status, 401)
+  assert.equal((await call(ben, 'DELETE', `/api/files/${file}`)).status, 403)
+
+  assert.equal((await call(admin, 'DELETE', `/api/projects/${other}`)).status, 204)
+  assert.equal((await getTask(task.id)).project_id, null, 'its tasks stay')
+  assert.equal((await call(asha, 'GET', '/api/files')).body.find((f: any) => f.id === file).project_id, null, 'its files stay')
+  const second = (await (await upload(asha, 'b.txt', 'b', id)).json() as any).id
+  assert.equal((await call(asha, 'DELETE', `/api/files/${second}`)).status, 204)
+})
+
 test('a backup restores everything, only into an empty database, and never saves an empty one', async () => {
   const { id: sprint_id } = (await call(admin, 'POST', '/api/sprints', { name: 'Saved' })).body
   const saved = await newTask({ title: 'Zoë’s "task"', due_date: '2027-01-31', sprint_id, type: 'story', labels: ['a b', 'c'] })
@@ -464,18 +507,18 @@ test('a backup restores everything, only into an empty database, and never saves
   }
   const added = await copy.query(`insert into tasks (title) values ('next') returning id = (select max(id) + 1 from tasks) as ok`)
   assert.ok(added.rows[0].ok)
-  await copy.query('truncate tasks, micro_tasks, sprints, comments, history, column_limits, posts')
+  await copy.query('truncate tasks, micro_tasks, sprints, comments, history, column_limits, posts, projects, files')
   await backup(url, dir) // people but no tasks yet
-  await copy.query('truncate users, tasks, micro_tasks, comments, history, posts')
+  await copy.query('truncate users, tasks, micro_tasks, comments, history, posts, projects, files')
   assert.equal(await restore(), 0)
 
   // A backup from before types, priorities and sprints existed.
-  await copy.query('truncate users, tasks, micro_tasks, comments, history, posts')
+  await copy.query('truncate users, tasks, micro_tasks, comments, history, posts, projects, files')
   const users = (await pool.query('select * from users')).rows
   writeFileSync(file, JSON.stringify({ users, tasks: [{ id: 7, title: 'Old', description: '', status: 'review', due_date: null, created_at: '2026-12-25', updated_at: '2026-12-25' }], micro_tasks: null }))
   assert.equal(await restore(), 0)
   assert.deepEqual((await copy.query('select id, status, type, priority from tasks')).rows, [{ id: 7, status: 'review', type: 'task', priority: 'medium' }])
-  await copy.query('truncate users, tasks, micro_tasks, comments, history, posts')
+  await copy.query('truncate users, tasks, micro_tasks, comments, history, posts, projects, files')
   await copy.end()
   assert.equal(await backup(url, dir), undefined)
 })

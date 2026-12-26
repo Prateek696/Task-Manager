@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
-import { count, isLate, shortDay, type Task, today, useLoad } from './api.ts'
+import { count, isLate, shortDay, today } from './api.ts'
 import { columns } from './Board.tsx'
-import { Avatar, Hero, Icon, Link, LoadState, Tick, useApp } from './ui.tsx'
+import { Avatar, Hero, Icon, Link, LoadState, myOpenWork, MyWorkList, useApp } from './ui.tsx'
 
 /** One ring split by the values, with the share of finished tasks in the middle. */
 function Donut({ rows, done }: { rows: [name: string, value: number, colour: string][]; done: number }) {
@@ -55,21 +55,19 @@ function greeting() {
 }
 
 export function Summary() {
-  const { me, people, loggedOut } = useApp()
-  const loaded = useLoad<Task[]>('/tasks', loggedOut)
+  const { me, people, tasks: loaded } = useApp()
   const tasks = loaded.data ?? []
   const open = tasks.filter((t) => t.status !== 'done')
   const micros = tasks.flatMap((t) => t.micro_tasks).filter((m) => !m.done_at)
-  const mine = tasks.flatMap((task) => task.micro_tasks.filter((m) => !m.done_at && m.assignee_id === me.id).map((micro) => ({ micro, task })))
-    .sort((a, b) => byDate(a.micro.planned_date, b.micro.planned_date))
+  const mine = myOpenWork(tasks, me.id)
   const late = mine.filter(({ micro }) => isLate(micro)).length
   const due = open.filter((t) => t.due_date).sort((a, b) => byDate(a.due_date, b.due_date))
   const done = tasks.length - open.length
   const tiles: [name: string, value: number, icon: string, kind: string][] = [
-    ['Open tasks', open.length, '📋', 'in_progress'],
-    ['Overdue tasks', open.filter((t) => t.due_date && t.due_date < today()).length, '⌛', 'review'],
-    ['Late micro tasks', micros.filter(isLate).length, '⚠️', 'todo'],
-    ['Done tasks', done, '✅', 'done'],
+    ['Open tasks', open.length, 'board', 'in_progress'],
+    ['Overdue tasks', open.filter((t) => t.due_date && t.due_date < today()).length, 'clock', 'review'],
+    ['Late micro tasks', micros.filter(isLate).length, 'warning', 'todo'],
+    ['Done tasks', done, 'done', 'done'],
   ]
   const names = new Map([...people.map((p) => [p.id, p] as const), ...micros.map((m) => [m.assignee_id, { name: m.assignee_name, colour: m.assignee_colour }] as const)])
   const statuses = columns.map(([status, name]): [string, number, string] => [name, tasks.filter((t) => t.status === status).length, `var(--${status})`])
@@ -78,34 +76,21 @@ export function Summary() {
       <LoadState loaded={loaded} />
       {loaded.data && (
         <>
-          <Hero title={`${greeting()}, ${me.name.split(' ')[0]}`}>
+          <Hero title={`${greeting()}, ${me.name.split(' ')[0]}`} icon="home" done={done} total={tasks.length}>
             <p>{mine.length ? `You have ${count(mine.length, 'micro task')} to do${late ? `, and ${late} of them ${late === 1 ? 'is' : 'are'} late` : ''}.` : 'You have nothing left to do right now.'}</p>
-            {tasks.length > 0 && (
-              <>
-                <progress max={tasks.length} value={done} aria-label="Tasks done by the team" />
-                <p>The team finished {done} of {count(tasks.length, 'task')}</p>
-              </>
-            )}
+            {tasks.length > 0 && <p>The team finished {done} of {count(tasks.length, 'task')}</p>}
           </Hero>
           <dl className="tiles">{tiles.map(([name, value, icon, kind]) => <div key={name} className={kind}><dt><Icon>{icon}</Icon> {name}</dt><dd>{value}</dd></div>)}</dl>
           <div className="panels">
-            <section className="panel todo">
-              <h2><Icon>🙋</Icon> My work</h2>
+            <section className="panel in_progress">
+              <h2><Icon>person</Icon> My work</h2>
               {mine.length ? (
-                <ul className="micros">
-                  {mine.slice(0, 5).map(({ micro, task }) => (
-                    <li key={micro.id}>
-                      <Tick micro={micro} reload={loaded.reload} />
-                      <div className="grow">{micro.title}<small><Link to={`/tasks/${task.id}`}>TB-{task.id} {task.title}</Link></small></div>
-                      <span className={isLate(micro) ? 'late' : ''}>{isLate(micro) && 'Late, '}{day(micro.planned_date)}</span>
-                    </li>
-                  ))}
-                </ul>
+                <MyWorkList work={mine.slice(0, 5)} />
               ) : <div className="empty"><p>🎉 All done! You have no work waiting.</p><Link to="/" className="button">Open the board</Link></div>}
-              {mine.length > 5 && <p className="note">and {mine.length - 5} more</p>}
+              {mine.length > 5 && <p className="note"><Link to="/mine">and {mine.length - 5} more</Link></p>}
             </section>
             <section className="panel dates">
-              <h2><Icon>📅</Icon> Next due dates</h2>
+              <h2><Icon>calendar</Icon> Next due dates</h2>
               {due.length ? (
                 <ul className="micros">
                   {due.slice(0, 5).map((t) => (
@@ -117,9 +102,9 @@ export function Summary() {
                 </ul>
               ) : <div className="empty"><p>No dates yet. Give a task a due date and it shows here.</p><Link to="/plan" className="button">Open the plan</Link></div>}
             </section>
-            <Bars title="Tasks by status" icon="📋" kind="in_progress" note="All tasks" rows={statuses} chart={<Donut rows={statuses} done={tasks.length ? Math.floor((done / tasks.length) * 100) : 0} />} />
-            <Bars title="Work per person" icon="👥" kind="done" faces note="Micro tasks still open" rows={[...names].map(([id, p]) => [p.name, micros.filter((m) => m.assignee_id === id).length, p.colour])} />
-            <Bars title="Open tasks by priority" icon="⚡" kind="review" note="Without finished tasks" rows={[['High', 'high'], ['Medium', 'medium'], ['Low', 'low']].map(([name, key]) => [name, open.filter((t) => t.priority === key).length, `var(--${key})`])} />
+            <Bars title="Tasks by status" icon="board" kind="in_progress" note="All tasks" rows={statuses} chart={<Donut rows={statuses} done={tasks.length ? Math.floor((done / tasks.length) * 100) : 0} />} />
+            <Bars title="Work per person" icon="people" kind="done" faces note="Micro tasks still open" rows={[...names].map(([id, p]) => [p.name, micros.filter((m) => m.assignee_id === id).length, p.colour])} />
+            <Bars title="Open tasks by priority" icon="flag" kind="review" note="Without finished tasks" rows={[['High', 'high'], ['Medium', 'medium'], ['Low', 'low']].map(([name, key]) => [name, open.filter((t) => t.priority === key).length, `var(--${key})`])} />
           </div>
         </>
       )}

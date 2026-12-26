@@ -1,5 +1,5 @@
 import { type Loaded, moment, type Update } from './api.ts'
-import { Avatar, Hero, Icon, Link, LoadState, useApp } from './ui.tsx'
+import { Avatar, Icon, Link, LoadState, ProjectTop, useApp } from './ui.tsx'
 
 const said = { comment: 'commented: ', question: 'asked: ', reply: 'replied: ', history: '' }
 
@@ -7,8 +7,10 @@ export function Updates({ loaded }: { loaded: Loaded<Update[]> }) {
   const { save } = useApp()
   return (
     <main>
-      <Hero title="Updates"><p>What others did on tasks where you have work, and new messages in Discussion</p></Hero>
+      <ProjectTop current="Updates" />
       <div className="toolbar">
+        <Link to="/discussion" className="button in_progress">Open Discussion</Link>
+        <p className="note">What others did on tasks where you have work, and new messages in Discussion</p>
         {loaded.data?.some((u) => u.unread) && (
           <button className="new-task" onClick={() => save('POST', '/updates/seen', undefined, loaded.reload)}>Mark all as read</button>
         )}
@@ -16,7 +18,7 @@ export function Updates({ loaded }: { loaded: Loaded<Update[]> }) {
       <LoadState loaded={loaded} />
       <div className="panels">
         <section className="panel in_progress">
-      <h2><Icon>🔔</Icon> Latest changes</h2>
+      <h2><Icon>bell</Icon> Latest changes</h2>
       <ul className="micros">
         {loaded.data?.map((u) => (
           <li key={`${u.kind}${u.id}`} className={u.unread ? 'unread' : ''}>

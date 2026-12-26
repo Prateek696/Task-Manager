@@ -18,6 +18,7 @@ const date: Rule = (v) => !isDate(v) && 'must be a real date like 2027-01-08'
 const idOf = (thing: string): Rule => (v) => !(Number.isInteger(v) && Number(v) > 0 && Number(v) < 1e9) && `must be the number of ${thing}`
 const oneOf = (...allowed: string[]): Rule => (v) => !allowed.includes(v as string) && `must be one of: ${allowed.join(', ')}`
 
+const status: Rule = (v) => !['todo', 'in_progress', 'review', 'done'].includes(v as string) && 'must be todo, in_progress, review or done'
 const taskFields: Rules = {
   title: text,
   type: oneOf('task', 'bug', 'story'),
@@ -25,11 +26,13 @@ const taskFields: Rules = {
   labels: (v) => !(Array.isArray(v) && v.length <= 10 && v.every((l) => !text(l) && l.length <= 30 && !l.includes(','))) &&
     'must be a list of at most 10 labels, each at most 30 characters and without commas',
   sprint_id: optional(idOf('a sprint')),
+  project_id: optional(idOf('a project')),
   description: optional((v) => !isText(v) && 'must be text'),
   due_date: optional(date),
 }
 export const newTaskRules: Rules = {
   ...taskFields,
+  status,
   external_ref: optional(text),
   micro_tasks: optional((v) => (!Array.isArray(v) || v.length > 50) && 'must be a list of at most 50 micro tasks'),
 }
@@ -37,9 +40,13 @@ export const editTaskRules: Rules = {
   ...taskFields,
   before_id: optional(idOf('a task')), // where to put it in the order, null for the end
   blocked: optional((v) => text(v) || ((v as string).length > 300 && 'must be at most 300 characters')),
-  status: (v) => !['todo', 'in_progress', 'review', 'done'].includes(v as string) && 'must be todo, in_progress, review or done',
+  status,
 }
 
+export const projectRules: Rules = {
+  name: (v) => text(v) || ((v as string).length > 60 && 'must be at most 60 characters'),
+  description: (v) => !(isText(v) && v.length <= 200) && 'must be text of at most 200 characters',
+}
 export const newSprintRules: Rules = { name: text }
 export const editSprintRules: Rules = {
   name: text,
