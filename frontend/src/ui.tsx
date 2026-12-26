@@ -103,6 +103,16 @@ export function Form({ submit, cancel, onSave, children, ...props }: {
   )
 }
 
+export function PasswordField({ label, ...props }: { label: string } & React.ComponentProps<'input'>) {
+  const [shown, setShown] = useState(false)
+  return (
+    <>
+      <label>{label} <input name="password" type={shown ? 'text' : 'password'} autoCapitalize="none" spellCheck={false} {...props} /></label>
+      <label className="check"><input type="checkbox" checked={shown} onChange={() => setShown(!shown)} /> Show password</label>
+    </>
+  )
+}
+
 export const TaskFields = ({ title, description, due_date }: { title?: string; description?: string; due_date?: string | null }) => (
   <>
     <label>Title <input name="task_title" required autoFocus defaultValue={title} /></label>

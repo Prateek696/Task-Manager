@@ -4,7 +4,7 @@ import { api, type Me, type Person, today, useLoad } from './api.ts'
 import { Board } from './Board.tsx'
 import { People } from './People.tsx'
 import { Plan, type PlanView } from './Plan.tsx'
-import { AppContext, Avatar, Form, Link, LoadState, okToLeave } from './ui.tsx'
+import { AppContext, Avatar, Form, Link, LoadState, okToLeave, PasswordField } from './ui.tsx'
 import './style.css'
 
 function App() {
@@ -30,7 +30,7 @@ function Login({ onLogin }: { onLogin: (me: Me) => void }) {
         <p>Log in with the email and password you were given.</p>
         <Form submit="Log in" onSave={async (form) => onLogin(await api<Me>('POST', '/login', Object.fromEntries(form)))}>
           <label>Email <input name="email" type="email" autoComplete="username" required autoFocus /></label>
-          <label>Password <input name="password" type="password" autoComplete="current-password" required /></label>
+          <PasswordField label="Password" autoComplete="current-password" required />
         </Form>
         <p>Can't log in? Ask your admin.</p>
       </div>

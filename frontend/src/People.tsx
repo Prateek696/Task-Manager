@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api, type User, useLoad } from './api.ts'
-import { Avatar, Form, LoadState, okToLeave, useApp } from './ui.tsx'
+import { Avatar, Form, LoadState, okToLeave, PasswordField, useApp } from './ui.tsx'
 
 /** Only admins see this page. The server checks that too. */
 export function People() {
@@ -34,9 +34,8 @@ export function People() {
           </select>
         </label>
       )}
-      <label>{user ? 'New password (leave empty to keep the current one)' : 'Password'}
-        <input name="password" type="password" minLength={10} required={!user} autoComplete="new-password" />
-      </label>
+      <PasswordField label={user ? 'New password (leave empty to keep the current one)' : 'Password'}
+        minLength={10} required={!user} autoComplete="new-password" />
     </Form>
   )
 

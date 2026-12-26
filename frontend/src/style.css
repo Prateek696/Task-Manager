@@ -23,6 +23,7 @@ input:not([type=checkbox]), select, textarea { width: 100%; padding: .45rem .5re
 input[type=checkbox] { width: 1.1rem; height: 1.1rem; margin: .1rem 0 0; flex: none; accent-color: var(--green); }
 label { display: block; font-size: .85rem; font-weight: 600; }
 label > * { display: block; font-weight: 400; margin-top: .2rem; }
+.check { display: flex; align-items: center; gap: .5rem; font-weight: 400; }
 .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .note { color: var(--grey); padding: .5rem 0; }
 .error { color: var(--red); background: #fdf0ee; border: 1px solid #ecc5c0; border-radius: 6px; padding: .5rem .75rem; white-space: pre-line; }
