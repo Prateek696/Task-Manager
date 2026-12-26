@@ -47,9 +47,16 @@ const priorities: Record<Priority, [mark: string, name: string]> = { high: ['▲
 export const TypeIcon = ({ type }: { type: TaskType }) => (
   <span className={`type ${type}`} role="img" aria-label={types[type][1]} title={types[type][1]}>{types[type][0]}</span>
 )
-export const Labels = ({ task }: { task: Task }) => task.labels.map((label) => <span key={label} className="chip label">{label}</span>)
+const labelColours = ['#0c66e4', '#1f845a', '#b65c02', '#5e4db2', '#ae4787', '#206a83']
+/** The same label always has the same colour. */
+const labelColour = (label: string) => labelColours[[...label].reduce((sum, c) => sum + c.codePointAt(0)!, 0) % labelColours.length]
+export const Labels = ({ task }: { task: Task }) => task.labels.map((label) => (
+  <span key={label} className="chip label" style={{ '--colour': labelColour(label) } as React.CSSProperties}>{label}</span>
+))
+/** A picture beside a word, which screen readers skip. */
+export const Icon = ({ children }: { children: string }) => <span className="icon" aria-hidden="true">{children}</span>
 export const PriorityIcon = ({ priority }: { priority: Priority }) => (
-  <span className={`priority ${priority}`} role="img" aria-label={`${priorities[priority][1]} priority`} title={`${priorities[priority][1]} priority`}>{priorities[priority][0]}</span>
+  <span className={`priority ${priority}`} title="Priority"><Icon>{priorities[priority][0]}</Icon> {priorities[priority][1]}<span className="hidden"> priority</span></span>
 )
 
 /** Where a task is planned: a sprint that is not completed, or the backlog. */
@@ -252,7 +259,7 @@ export function NewTask({ reload, sprint }: { reload: () => void; sprint?: numbe
   if (me.role !== 'admin') return null
   return (
     <>
-      <button className="primary new-task" title="Shortcut: C" data-key="c" onClick={() => setOpen(true)}>Create</button>
+      <button className="primary new-task" title="Shortcut: C" data-key="c" onClick={() => setOpen(true)}><Icon>+</Icon> Create</button>
       {open && <NewTaskDialog close={() => setOpen(false)} reload={reload} sprint={sprint} />}
     </>
   )

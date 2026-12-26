@@ -8,7 +8,7 @@ import { People } from './People.tsx'
 import { Plan, type PlanView } from './Plan.tsx'
 import { Summary } from './Summary.tsx'
 import { Updates } from './Updates.tsx'
-import { AppContext, Avatar, Form, Link, LoadState, okToLeave, PasswordField } from './ui.tsx'
+import { AppContext, Avatar, Form, Icon, Link, LoadState, okToLeave, PasswordField } from './ui.tsx'
 import './style.css'
 
 document.documentElement.dataset.theme = localStorage.getItem('theme') ?? 'light'
@@ -55,6 +55,8 @@ function Login({ onLogin }: { onLogin: (me: Me) => void }) {
     </main>
   )
 }
+
+const icons: Record<string, string> = { summary: '📊', backlog: '📝', tasks: '📋', plan: '📅', discussion: '💬', updates: '🔔', people: '👥' }
 
 function LoggedIn({ me, loggedOut, findMe }: { me: Me; loggedOut: () => void; findMe: () => void }) {
   const [path, setPath] = useState(location.pathname)
@@ -111,7 +113,7 @@ function LoggedIn({ me, loggedOut, findMe }: { me: Me; loggedOut: () => void; fi
   const [, page, id] = path.match(/^\/(\w*)(?:\/(\d+))?$/) ?? []
   const openId = Number(id) || null
   const pages: Record<string, [name: string, screen: ReactNode]> = {
-    summary: ['Summary', <Summary />],
+    summary: ['Dashboard', <Summary />],
     backlog: ['Backlog', <Backlog openId={openId} />],
     tasks: ['Board', <Board openId={openId} />],
     plan: ['Plan', <Plan plan={plan} setPlan={setPlan} />],
@@ -138,7 +140,7 @@ function LoggedIn({ me, loggedOut, findMe }: { me: Me; loggedOut: () => void; fi
         <nav>
           {Object.entries(pages).map(([key, [name]]) => (
             <Link key={key} to={key === 'tasks' ? '/' : `/${key}`} aria-current={key === current ? 'page' : undefined}>
-              {name}{key === 'updates' && unread > 0 && <> <span className="badge">{unread}<span className="hidden"> new</span></span></>}
+              <Icon>{icons[key]}</Icon> {name}{key === 'updates' && unread > 0 && <> <span className="badge">{unread}<span className="hidden"> new</span></span></>}
             </Link>
           ))}
         </nav>

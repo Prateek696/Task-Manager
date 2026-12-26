@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { type Activity, api, count, type Loaded, type Micro, moment, shortDay, type Sprint, type Status, type Task, today, useLoad, weekdayDay } from './api.ts'
-import { Avatar, dropBefore, Form, Late, Link, Labels, LoadState, MicroFields, navigate, NewTask, okToLeave, PersonFilter, PriorityIcon, QuickAdd, readMicros, readTask, SprintSelect, TaskFields, Tick, TypeIcon, useApp, WriteBox } from './ui.tsx'
+import { Avatar, dropBefore, Form, Icon, Late, Link, Labels, LoadState, MicroFields, navigate, NewTask, okToLeave, PersonFilter, PriorityIcon, QuickAdd, readMicros, readTask, SprintSelect, TaskFields, Tick, TypeIcon, useApp, WriteBox } from './ui.tsx'
 
 export const columns: [Status, string][] = [['todo', 'To do'], ['in_progress', 'In progress'], ['review', 'Review'], ['done', 'Done']]
+
+const emptyHints: Record<Status, string> = {
+  todo: 'New tasks start here', in_progress: 'Move a task here when work starts', review: 'Move a task here when it needs checking', done: 'Finished tasks go here',
+}
 
 export const doneCount = (task: Task) => task.micro_tasks.filter((m) => m.done_at).length
 
@@ -48,9 +52,9 @@ export function Board({ openId }: { openId: number | null }) {
         <NewTask reload={loaded.reload} sprint={active?.id} />
       </div>
       <div className="toolbar quick" role="group" aria-label="Quick filters">
-        <button aria-pressed={person === me.id} onClick={() => setPerson(person === me.id ? null : me.id)}>My work</button>
-        <button aria-pressed={quick.overdue} onClick={() => setQuick((q) => ({ ...q, overdue: !q.overdue }))}>Overdue</button>
-        <button aria-pressed={quick.blocked} onClick={() => setQuick((q) => ({ ...q, blocked: !q.blocked }))}>Blocked</button>
+        <button aria-pressed={person === me.id} onClick={() => setPerson(person === me.id ? null : me.id)}><Icon>🙋</Icon> My work</button>
+        <button aria-pressed={quick.overdue} onClick={() => setQuick((q) => ({ ...q, overdue: !q.overdue }))}><Icon>⌛</Icon> Overdue</button>
+        <button aria-pressed={quick.blocked} onClick={() => setQuick((q) => ({ ...q, blocked: !q.blocked }))}><Icon>🚧</Icon> Blocked</button>
         {labels.length > 0 && (
           <select aria-label="Label" value={labels.includes(quick.label) ? quick.label : ''} onChange={(e) => setQuick((q) => ({ ...q, label: e.target.value }))}>
             <option value="">All labels</option>
@@ -59,6 +63,18 @@ export function Board({ openId }: { openId: number | null }) {
         )}
       </div>
       <LoadState loaded={loaded} />
+      {loaded.data?.length === 0 && (
+        <section className="welcome" aria-label="Getting started">
+          <h2><Icon>👋</Icon> Welcome, {me.name}</h2>
+          {me.role === 'admin' ? (
+            <ol>
+              <li>Click <strong>Create</strong> and write what needs to be done.</li>
+              <li>Split it into micro tasks and choose a person for each.</li>
+              <li>Move the card to the right as the work goes on.</li>
+            </ol>
+          ) : <p>There are no tasks yet. They show here as soon as an admin adds them.</p>}
+        </section>
+      )}
       {tasks && (
         <div className="board">
           <div className="columns">
@@ -68,7 +84,7 @@ export function Board({ openId }: { openId: number | null }) {
               const total = inView.filter((t) => t.status === status).length // the filters do not change a limit
               const over = max !== undefined && total > max
               return (
-                <section key={status} aria-label={name} className={over ? 'column over' : 'column'} onDragLeave={() => setDrop(null)} onDragOver={(e) => {
+                <section key={status} aria-label={name} className={`column ${status}${over ? ' over' : ''}`} onDragLeave={() => setDrop(null)} onDragOver={(e) => {
                   e.preventDefault()
                   setDrop(dropBefore(e))
                 }} onDrop={(e) => {
@@ -86,7 +102,7 @@ export function Board({ openId }: { openId: number | null }) {
                   </div>
                   {over && <p className="late">Too many tasks here. Finish some first.</p>}
                   {cards.map((t) => <Card key={t.id} task={t} open={t.id === openId} draggable={canMove(t)} drop={t.id === drop} />)}
-                  {!cards.length && <p className="note">No tasks</p>}
+                  {!cards.length && <p className="note">{total ? 'No tasks match' : emptyHints[status]}</p>}
                   {status === 'todo' && person === null && <QuickAdd sprint={all ? null : active?.id ?? null} reload={loaded.reload} />}
                 </section>
               )
@@ -161,9 +177,9 @@ function Card({ task, open, draggable, drop }: { task: Task; open: boolean; drag
       onDragStart={(e) => e.dataTransfer.setData('text/plain', String(task.id))}
       onClick={(e) => !(e.target as Element).closest('a') && navigate(`/tasks/${task.id}`)}>
       <h3><Link to={`/tasks/${task.id}`} aria-current={open || undefined}>{task.title}</Link></h3>
-      {task.blocked && <p className="late">Blocked: {task.blocked}</p>}
+      {task.blocked && <p className="late"><Icon>🚧</Icon> Blocked: {task.blocked}</p>}
       <Labels task={task} />
-      {task.due_date && <span className={isOverdue(task) ? 'chip late' : 'chip'}>{isOverdue(task) ? 'Overdue ' : <span className="hidden">Due </span>}{shortDay(task.due_date)}</span>}
+      {task.due_date && <span className={isOverdue(task) ? 'chip late' : 'chip'}><Icon>{isOverdue(task) ? '⌛' : '📅'}</Icon> {isOverdue(task) ? 'Overdue ' : <span className="hidden">Due </span>}{shortDay(task.due_date)}</span>}
       <Progress task={task} />
       <footer>
         <TypeIcon type={task.type} />

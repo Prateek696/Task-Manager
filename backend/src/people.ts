@@ -3,7 +3,7 @@ import type pg from 'pg'
 import { emailKey } from './validate.ts'
 
 // Dark enough for the white initial on top of them.
-const colours = ['#8a4b2a', '#2a5a8f', '#7a3a7a', '#5a641e', '#1f6f6b', '#9a3348', '#4b4a9c', '#6b5344']
+const colours = ['#8a4b2a', '#2a5a8f', '#7a3a7a', '#5a641e', '#1f6f6b', '#2f6b3a', '#4b4a9c', '#6b5344']
 
 export const hashPassword = (password: string) => bcrypt.hash(password, 12)
 
