@@ -83,9 +83,9 @@ export const allow = (...roles: ('admin' | 'member' | 'token')[]): RequestHandle
   next()
 }
 
-/** A member may send only this one field. */
-export function memberMaySendOnly(field: string, req: Request, res: Response) {
-  if (res.locals.role === 'member' && Object.keys(req.body ?? {}).some((key) => key !== field)) {
-    throw fail(403, `Members can change only: ${field}`)
+/** A member may send only these fields. */
+export function memberMaySendOnly(fields: string[], req: Request, res: Response) {
+  if (res.locals.role === 'member' && Object.keys(req.body ?? {}).some((key) => !fields.includes(key))) {
+    throw fail(403, `Members can change only: ${fields.join(', ')}`)
   }
 }

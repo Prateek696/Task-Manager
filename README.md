@@ -1,6 +1,7 @@
 # Task Board
 
-A small internal board: tasks split into micro tasks, a plan by day, week and month, and an API that lets Claude add work.
+A small internal board in the style of Jira: a backlog with sprints, tasks split into micro tasks, a plan by day, week and month,
+comments and history on every task, and an API that lets Claude add work.
 - `backend/`: Express, PostgreSQL and the API. Tables are in `backend/src/schema.sql`.
 - `frontend/`: React and Vite, the screens.
 
@@ -53,6 +54,20 @@ Use the command below for the first admin, or if every admin is locked out.
 `npm run add-user`, in `backend`, asks for an email. A new email adds a person. An existing one lets you reset the password,
 or set the person inactive or active. Both a reset and setting someone inactive log them out.
 
+## Sprints
+
+Admins create sprints on the Backlog page, put tasks in them, and start one at a time. The Board then shows only that sprint,
+and All work shows everything. Completing a sprint sends its unfinished tasks back to the backlog. Without a running sprint,
+the Board shows all tasks except those finished in an earlier sprint.
+
+## Working on the board
+
+- **Blocked:** anyone with work in a task can mark it as blocked and say why. Moving it to Done removes the mark.
+- **Limits:** an admin can set how many tasks a column should have at most. Going over it shows a warning and stops nobody.
+- **Order:** drag a card or a backlog row up or down. Everyone sees the same order.
+- **Shortcuts:** `/` goes to the search box and `C` creates a task.
+- **Updates:** shows each person what others did on the tasks where they have work. There are no emails.
+
 ## Deploy on Render
 
 `render.yaml` describes the app and its PostgreSQL database. Both use Render's smallest paid plans. The free plans do not
@@ -92,5 +107,6 @@ Give the admin `APP_URL` and `CLAUDE_API_TOKEN` privately. Claude sends the toke
 | `GET /api/plan?from=2027-01-04&to=2027-01-10` | How busy each person is |
 | `POST /api/tasks` | Add 1 to 50 tasks, all or nothing |
 
-Give each task its own `external_ref`. Sending the same request again then never adds it twice.
+A task may also have a `type` (task, bug or story) and a `priority` (high, medium or low). New tasks go to the backlog.
+It may have up to 10 `labels`, as a list of short texts. Give each task its own `external_ref`. Sending the same request again then never adds it twice.
 To replace the token, change `CLAUDE_API_TOKEN` and restart the app.

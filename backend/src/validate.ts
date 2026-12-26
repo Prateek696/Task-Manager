@@ -15,8 +15,16 @@ export function isDate(v: unknown): v is string {
 }
 const date: Rule = (v) => !isDate(v) && 'must be a real date like 2027-01-08'
 
+const idOf = (thing: string): Rule => (v) => !(Number.isInteger(v) && Number(v) > 0 && Number(v) < 1e9) && `must be the number of ${thing}`
+const oneOf = (...allowed: string[]): Rule => (v) => !allowed.includes(v as string) && `must be one of: ${allowed.join(', ')}`
+
 const taskFields: Rules = {
   title: text,
+  type: oneOf('task', 'bug', 'story'),
+  priority: oneOf('high', 'medium', 'low'),
+  labels: (v) => !(Array.isArray(v) && v.length <= 10 && v.every((l) => !text(l) && l.length <= 30 && !l.includes(','))) &&
+    'must be a list of at most 10 labels, each at most 30 characters and without commas',
+  sprint_id: optional(idOf('a sprint')),
   description: optional((v) => !isText(v) && 'must be text'),
   due_date: optional(date),
 }
@@ -27,7 +35,23 @@ export const newTaskRules: Rules = {
 }
 export const editTaskRules: Rules = {
   ...taskFields,
+  before_id: optional(idOf('a task')), // where to put it in the order, null for the end
+  blocked: optional((v) => text(v) || ((v as string).length > 300 && 'must be at most 300 characters')),
   status: (v) => !['todo', 'in_progress', 'review', 'done'].includes(v as string) && 'must be todo, in_progress, review or done',
+}
+
+export const newSprintRules: Rules = { name: text }
+export const editSprintRules: Rules = {
+  name: text,
+  start_date: optional(date),
+  end_date: optional(date),
+  state: oneOf('active', 'closed'),
+}
+export const limitRules: Rules = {
+  max: optional((v) => !(Number.isInteger(v) && Number(v) >= 1 && Number(v) <= 99) && 'must be a whole number from 1 to 99'),
+}
+export const commentRules: Rules = {
+  body: (v) => text(v) || ((v as string).length > 5000 && 'must be at most 5000 characters'),
 }
 
 export const emailKey = (v: unknown) => (typeof v === 'string' ? v.trim().toLowerCase() : '')

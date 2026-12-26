@@ -5,10 +5,12 @@ import type pg from 'pg'
 import { allow, identify, login, logout, memberMaySendOnly, startSession } from './auth.ts'
 import { pool, transaction } from './db.ts'
 import { addPerson, hashPassword } from './people.ts'
-import { check, editMicroRules, editPersonRules, editTaskRules, emailKey, fail, findProblems, isDate, newMicroRules, newPersonRules, newTaskRules } from './validate.ts'
+import { check, commentRules, editMicroRules, editPersonRules, editSprintRules, editTaskRules, emailKey, fail, findProblems, isDate, limitRules, newMicroRules, newPersonRules, newSprintRules, newTaskRules } from './validate.ts'
 
 type NewMicro = { title: string; assignee_email: string; planned_date?: string | null; estimate_hours?: number | null }
-type NewTask = { external_ref?: string | null; title: string; description?: string | null; due_date?: string | null; micro_tasks?: NewMicro[] | null }
+type NewTask = {
+  external_ref?: string | null; type?: string; priority?: string; labels?: string[]; sprint_id?: number | null; title: string; description?: string | null; due_date?: string | null; micro_tasks?: NewMicro[] | null
+}
 
 const microColumns = `m.id, m.task_id, m.title, m.assignee_id, u.name as assignee_name, u.colour as assignee_colour,
   m.planned_date, m.estimate_hours, m.done_at, m.position`
@@ -32,8 +34,42 @@ async function lockTask(db: pg.PoolClient, id: number) {
   return rows[0]
 }
 
-const reopen = (db: pg.PoolClient, taskId: number) =>
-  db.query(`update tasks set status = 'in_progress', updated_at = now() where id = $1 and status = 'done'`, [taskId])
+/** Work can go only into a sprint that is not completed. Call it before locking a task: completing a sprint locks in that order. */
+async function checkSprint(db: pg.PoolClient, id: number | null | undefined) {
+  if (!id) return
+  const { rows } = await db.query('select state from sprints where id = $1 for share', [id])
+  if (!rows[0]) throw fail(400, 'sprint_id: there is no such sprint')
+  if (rows[0].state === 'closed') throw fail(409, 'This sprint is already completed')
+}
+
+const log = (db: pg.PoolClient, taskId: number, user: { id: number } | undefined, body: string) =>
+  db.query('insert into history (task_id, user_id, body) values ($1, $2, $3)', [taskId, user?.id, body])
+
+const lastRank = '(select coalesce(max(coalesce(rank, id)), 0) + 1 from tasks)'
+
+/** Puts a task just before another one, or at the end. Halves are exact in Postgres numeric, so there is always room between two. */
+async function place(db: pg.PoolClient, id: number, before: number | null) {
+  if (before === id) return
+  if (before === null) return db.query(`update tasks set rank = ${lastRank} where id = $1`, [id])
+  const { rowCount } = await db.query(
+    `with target as (select coalesce(rank, id) as r from tasks where id = $2)
+     update tasks set rank = coalesce(
+       ((select max(coalesce(o.rank, o.id)) from tasks o where o.id <> $1 and coalesce(o.rank, o.id) < target.r) + target.r) * 0.5,
+       target.r - 1)
+     from target where tasks.id = $1`,
+    [id, before],
+  )
+  if (!rowCount) throw fail(409, 'The task you dropped this on no longer exists')
+}
+
+const cleanLabels = (labels: string[]) => [...new Set(labels.map((l) => l.trim().toLowerCase()))]
+
+const statusNames: Record<string, string> = { todo: 'To do', in_progress: 'In progress', review: 'Review', done: 'Done' }
+
+async function reopen(db: pg.PoolClient, taskId: number, user: { id: number }) {
+  const { rowCount } = await db.query(`update tasks set status = 'in_progress', updated_at = now() where id = $1 and status = 'done'`, [taskId])
+  if (rowCount) await log(db, taskId, user, 'moved it back from Done to In progress, because of open work')
+}
 
 export const app = express()
 app.disable('x-powered-by')
@@ -105,7 +141,7 @@ api.patch('/users/:id', allow('admin'), async (req, res) => {
 })
 
 api.get('/tasks', allow('admin', 'member'), async (_req, res) => {
-  const tasks = await pool.query('select * from tasks order by id')
+  const tasks = await pool.query('select * from tasks order by coalesce(rank, id), id')
   const micro = await pool.query(
     `select ${microColumns} from micro_tasks m join users u on u.id = m.assignee_id order by m.position, m.id`,
   )
@@ -131,15 +167,20 @@ api.post('/tasks', allow('admin', 'token'), async (req, res) => {
     const results = []
     for (const task of tasks) {
       const ref = task.external_ref?.trim() ?? null
+      // Sending a saved task again must work, also after its sprint was completed.
+      const known = ref && (await db.query('select 1 from tasks where external_ref = $1', [ref])).rowCount
+      if (!known) await checkSprint(db, task.sprint_id)
       const inserted = await db.query(
-        `insert into tasks (external_ref, title, description, due_date) values ($1, $2, $3, $4)
+        `insert into tasks (external_ref, title, description, due_date, type, priority, sprint_id, labels, rank)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, ${lastRank})
          on conflict (external_ref) do nothing returning id`,
-        [ref, task.title.trim(), task.description ?? '', task.due_date],
+        [ref, task.title.trim(), task.description ?? '', task.due_date, task.type ?? 'task', task.priority ?? 'medium', task.sprint_id, cleanLabels(task.labels ?? [])],
       )
       const created = inserted.rows.length > 0
       const { id } = created ? inserted.rows[0] : (await db.query('select id from tasks where external_ref = $1', [ref])).rows[0]
       if (created) {
         for (const [position, m] of (task.micro_tasks ?? []).entries()) await addMicro(db, id, m, people, position)
+        await log(db, id, res.locals.user, 'created it')
       }
       results.push({ id, key: `TB-${id}`, external_ref: ref, created, url: `${process.env.APP_URL}/tasks/${id}` })
     }
@@ -149,20 +190,41 @@ api.post('/tasks', allow('admin', 'token'), async (req, res) => {
 })
 
 api.patch('/tasks/:id', allow('admin', 'member'), async (req, res) => {
-  memberMaySendOnly('status', req, res)
+  memberMaySendOnly(['status', 'blocked', 'before_id'], req, res)
   check(findProblems(req.body, editTaskRules, []))
   await transaction(async (db) => {
-    const task = await lockTask(db, Number(req.params.id))
+    const id = Number(req.params.id)
+    await checkSprint(db, req.body.sprint_id)
+    const task = await lockTask(db, id)
     const micro = await db.query('select assignee_id, done_at from micro_tasks where task_id = $1', [task.id])
     if (res.locals.role === 'member' && !micro.rows.some((m) => m.assignee_id === res.locals.user.id)) {
       throw fail(403, 'You can move only tasks where you have a micro task')
     }
     const next = { ...task, ...req.body }
+    next.labels = cleanLabels(next.labels)
+    next.blocked = next.status === 'done' ? null : (next.blocked?.trim() ?? null) // finished work is not stuck
     if (next.status === 'done' && micro.rows.some((m) => !m.done_at)) throw fail(409, 'Finish all micro tasks first')
     await db.query(
-      'update tasks set title = $2, description = $3, due_date = $4, status = $5, updated_at = now() where id = $1',
-      [task.id, next.title.trim(), next.description ?? '', next.due_date, next.status],
+      `update tasks set title = $2, description = $3, due_date = $4, status = $5, type = $6, priority = $7, sprint_id = $8,
+         labels = $9, blocked = $10,
+         updated_at = now() where id = $1`,
+      [task.id, next.title.trim(), next.description ?? '', next.due_date, next.status, next.type, next.priority, next.sprint_id,
+        next.labels, next.blocked],
     )
+    if ('before_id' in req.body) await place(db, task.id, req.body.before_id)
+    const sprint = async () => (await db.query('select name from sprints where id = $1', [next.sprint_id])).rows[0].name
+    const changes = [
+      next.status !== task.status && `moved it from ${statusNames[task.status]} to ${statusNames[next.status]}`,
+      next.title.trim() !== task.title && `renamed it from "${task.title}"`,
+      (next.description ?? '') !== task.description && 'changed the description',
+      next.due_date !== task.due_date && (next.due_date ? `set the due date to ${next.due_date}` : 'removed the due date'),
+      next.type !== task.type && `changed the type from ${task.type} to ${next.type}`,
+      next.priority !== task.priority && `changed the priority from ${task.priority} to ${next.priority}`,
+      next.labels.join() !== task.labels.join() && (next.labels.length ? `set the labels to ${next.labels.join(', ')}` : 'removed the labels'),
+      next.blocked !== task.blocked && (next.blocked ? `marked it as blocked: ${next.blocked}` : 'removed the blocked mark'),
+      next.sprint_id !== task.sprint_id && (next.sprint_id ? `moved it to ${await sprint()}` : 'moved it to the backlog'),
+    ]
+    for (const change of changes) if (change) await log(db, task.id, res.locals.user, change)
   })
   res.status(204).end()
 })
@@ -184,14 +246,15 @@ api.post('/tasks/:id/micro-tasks', allow('admin'), async (req, res) => {
     )
     if (rows[0].count >= 50) throw fail(400, 'A task can have at most 50 micro tasks')
     const added = await addMicro(db, task.id, req.body, people, rows[0].next)
-    await reopen(db, task.id)
+    await log(db, task.id, res.locals.user, `added the micro task "${req.body.title.trim()}"`)
+    await reopen(db, task.id, res.locals.user)
     return added.rows[0].id
   })
   res.status(201).json({ id })
 })
 
 api.patch('/micro-tasks/:id', allow('admin', 'member'), async (req, res) => {
-  memberMaySendOnly('done', req, res)
+  memberMaySendOnly(['done'], req, res)
   const people = await activePeople()
   check(findProblems(req.body, editMicroRules(people), []))
   await transaction(async (db) => {
@@ -212,14 +275,130 @@ api.patch('/micro-tasks/:id', allow('admin', 'member'), async (req, res) => {
        where id = $1`,
       [micro.id, next.title.trim(), assignee, next.planned_date, next.estimate_hours, next.done],
     )
-    if (!next.done) await reopen(db, micro.task_id)
+    if (next.done !== (micro.done_at !== null)) await log(db, micro.task_id, res.locals.user, `${next.done ? 'finished' : 'reopened'} "${micro.title}"`)
+    if (Object.keys(req.body).some((key) => key !== 'done')) await log(db, micro.task_id, res.locals.user, `edited the micro task "${micro.title}"`)
+    if (!next.done) await reopen(db, micro.task_id, res.locals.user)
   })
   res.status(204).end()
 })
 
 api.delete('/micro-tasks/:id', allow('admin'), async (req, res) => {
-  const { rowCount } = await pool.query('delete from micro_tasks where id = $1', [req.params.id])
-  if (!rowCount) throw fail(404, 'This micro task no longer exists')
+  await transaction(async (db) => {
+    const micro = await db.query('select task_id from micro_tasks where id = $1', [req.params.id])
+    if (micro.rows[0]) await lockTask(db, micro.rows[0].task_id)
+    const { rows } = await db.query('delete from micro_tasks where id = $1 returning task_id, title', [req.params.id])
+    if (!rows[0]) throw fail(404, 'This micro task no longer exists')
+    await log(db, rows[0].task_id, res.locals.user, `deleted the micro task "${rows[0].title}"`)
+  })
+  res.status(204).end()
+})
+
+api.get('/tasks/:id/activity', allow('admin', 'member'), async (req, res) => {
+  const { rows } = await pool.query(
+    `select a.*, u.name as user_name, u.colour as user_colour from (
+       select id, 'comment' as kind, user_id, body, created_at from comments where task_id = $1
+       union all select id, 'history', user_id, body, created_at from history where task_id = $1
+     ) a left join users u on u.id = a.user_id order by a.created_at desc, a.id desc`,
+    [req.params.id],
+  )
+  res.json(rows)
+})
+
+api.post('/tasks/:id/comments', allow('admin', 'member'), async (req, res) => {
+  check(findProblems(req.body, commentRules, ['body']))
+  const id = await transaction(async (db) => {
+    const task = await lockTask(db, Number(req.params.id))
+    const { rows } = await db.query('insert into comments (task_id, user_id, body) values ($1, $2, $3) returning id',
+      [task.id, res.locals.user.id, req.body.body.trim()])
+    return rows[0].id
+  })
+  res.status(201).json({ id })
+})
+
+api.delete('/comments/:id', allow('admin', 'member'), async (req, res) => {
+  const { rows } = await pool.query('select user_id from comments where id = $1', [req.params.id])
+  if (!rows[0]) throw fail(404, 'This comment no longer exists')
+  if (res.locals.role === 'member' && rows[0].user_id !== res.locals.user.id) throw fail(403, 'You can delete only your own comments')
+  await pool.query('delete from comments where id = $1', [req.params.id])
+  res.status(204).end()
+})
+
+/** What other people did on the tasks where this person has work. */
+api.get('/updates', allow('admin', 'member'), async (_req, res) => {
+  const { rows } = await pool.query(
+    `select a.*, t.title as task_title, u.name as user_name, u.colour as user_colour,
+       a.created_at > (select seen_at from users where id = $1) as unread
+     from (
+       select id, 'comment' as kind, task_id, user_id, body, created_at from comments
+       union all select id, 'history', task_id, user_id, body, created_at from history
+     ) a join tasks t on t.id = a.task_id left join users u on u.id = a.user_id
+     where a.user_id is distinct from $1
+       and exists (select 1 from micro_tasks m where m.task_id = a.task_id and m.assignee_id = $1)
+     order by a.created_at desc, a.id desc limit 50`,
+    [res.locals.user.id],
+  )
+  res.json(rows)
+})
+
+api.post('/updates/seen', allow('admin', 'member'), async (_req, res) => {
+  await pool.query('update users set seen_at = now() where id = $1', [res.locals.user.id])
+  res.status(204).end()
+})
+
+api.get('/limits', allow('admin', 'member'), async (_req, res) => {
+  const { rows } = await pool.query('select status, max from column_limits')
+  res.json(Object.fromEntries(rows.map((r) => [r.status, r.max])))
+})
+
+api.put('/limits/:status', allow('admin'), async (req, res) => {
+  const status = String(req.params.status)
+  if (!['todo', 'in_progress', 'review'].includes(status)) throw fail(404, 'Not found')
+  check(findProblems(req.body, limitRules, ['max']))
+  await (req.body.max === null
+    ? pool.query('delete from column_limits where status = $1', [status])
+    : pool.query('insert into column_limits (status, max) values ($1, $2) on conflict (status) do update set max = excluded.max', [status, req.body.max]))
+  res.status(204).end()
+})
+
+api.get('/sprints', allow('admin', 'member'), async (_req, res) => {
+  res.json((await pool.query('select * from sprints order by id')).rows)
+})
+
+api.post('/sprints', allow('admin'), async (req, res) => {
+  check(findProblems(req.body, newSprintRules, ['name']))
+  const { rows } = await pool.query('insert into sprints (name) values ($1) returning id', [req.body.name.trim()])
+  res.status(201).json(rows[0])
+})
+
+api.patch('/sprints/:id', allow('admin'), async (req, res) => {
+  check(findProblems(req.body, editSprintRules, []))
+  await transaction(async (db) => {
+    const { rows } = await db.query('select * from sprints where id = $1 for update', [req.params.id])
+    const sprint = rows[0]
+    if (!sprint) throw fail(404, 'This sprint no longer exists')
+    if (sprint.state === 'closed') throw fail(409, 'This sprint is already completed')
+    const next = { ...sprint, ...req.body }
+    if (next.start_date && next.end_date && next.start_date > next.end_date) throw fail(400, 'The end date must be after the start date')
+    if (next.state === 'closed' && sprint.state !== 'active') throw fail(409, 'Start this sprint first')
+    if (next.state === 'active' && sprint.state === 'planned') {
+      const { rowCount } = await db.query('select 1 from tasks where sprint_id = $1 limit 1', [sprint.id])
+      if (!rowCount) throw fail(409, 'Add a task to this sprint first')
+    }
+    await db.query('update sprints set name = $2, start_date = $3, end_date = $4, state = $5 where id = $1',
+      [sprint.id, next.name.trim(), next.start_date, next.end_date, next.state])
+    if (next.state === 'closed') {
+      const moved = await db.query(`update tasks set sprint_id = null, updated_at = now() where sprint_id = $1 and status <> 'done' returning id`, [sprint.id])
+      for (const task of moved.rows) await log(db, task.id, res.locals.user, `completed ${sprint.name}, so this open task went to the backlog`)
+    }
+  }).catch((err) => {
+    throw err.code === '23505' ? fail(409, 'Complete the running sprint first') : err
+  })
+  res.status(204).end()
+})
+
+api.delete('/sprints/:id', allow('admin'), async (req, res) => {
+  const { rowCount } = await pool.query(`delete from sprints where id = $1 and state = 'planned'`, [req.params.id])
+  if (!rowCount) throw fail(409, 'Only a sprint that has not started can be deleted')
   res.status(204).end()
 })
 

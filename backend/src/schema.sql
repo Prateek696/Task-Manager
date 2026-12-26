@@ -32,3 +32,48 @@ create table if not exists micro_tasks (
 
 create index if not exists micro_tasks_planned_date on micro_tasks (planned_date);
 create index if not exists micro_tasks_task_id on micro_tasks (task_id);
+
+create table if not exists sprints (
+  id int generated always as identity primary key,
+  name text not null,
+  start_date date,
+  end_date date,
+  state text not null default 'planned' check (state in ('planned', 'active', 'closed'))
+);
+create unique index if not exists sprints_one_active on sprints (state) where state = 'active';
+
+alter table tasks add column if not exists type text not null default 'task' check (type in ('task', 'bug', 'story'));
+alter table tasks add column if not exists priority text not null default 'medium' check (priority in ('high', 'medium', 'low'));
+alter table tasks add column if not exists sprint_id int references sprints (id) on delete set null;
+
+create table if not exists comments (
+  id int generated always as identity primary key,
+  task_id int not null references tasks (id) on delete cascade,
+  user_id int not null references users (id),
+  body text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists comments_task_id on comments (task_id);
+
+-- user_id is empty when Claude made the change with its token.
+create table if not exists history (
+  id int generated always as identity primary key,
+  task_id int not null references tasks (id) on delete cascade,
+  user_id int references users (id),
+  body text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists history_task_id on history (task_id);
+
+alter table tasks add column if not exists labels text[] not null default '{}';
+alter table tasks add column if not exists blocked text; -- why the task is stuck, or empty when it is not
+alter table users add column if not exists seen_at timestamptz not null default now(); -- when they last read their updates
+
+create table if not exists column_limits (
+  id int generated always as identity primary key,
+  status text not null unique check (status in ('todo', 'in_progress', 'review')),
+  max int not null check (max between 1 and 99)
+);
+
+-- The order people chose by dragging. Without one, a task sorts by its number.
+alter table tasks add column if not exists rank numeric;

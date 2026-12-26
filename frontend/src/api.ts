@@ -4,6 +4,13 @@ export type Me = { id: number; name: string; role: 'admin' | 'member'; colour: s
 export type Person = { id: number; name: string; email?: string; colour: string }
 export type User = Me & { email: string; active: boolean }
 export type Status = 'todo' | 'in_progress' | 'review' | 'done'
+export type TaskType = 'task' | 'bug' | 'story'
+export type Priority = 'high' | 'medium' | 'low'
+export type Sprint = { id: number; name: string; start_date: string | null; end_date: string | null; state: 'planned' | 'active' | 'closed' }
+export type Activity = {
+  id: number; kind: 'comment' | 'history'; user_id: number | null; user_name: string | null; user_colour: string | null; body: string; created_at: string
+}
+export type Update = Activity & { task_id: number; task_title: string; unread: boolean }
 export type Micro = {
   id: number; task_id: number; title: string; assignee_id: number; assignee_name: string; assignee_colour: string
   planned_date: string | null; done_at: string | null
@@ -11,6 +18,9 @@ export type Micro = {
 export type PlanItem = Micro & { task_title: string }
 export type Task = {
   id: number; title: string; description: string; status: Status; due_date: string | null; micro_tasks: Micro[]
+  type: TaskType; priority: Priority; sprint_id: number | null; updated_at: string
+  labels: string[]
+  blocked: string | null // why it is stuck
 }
 
 export async function api<T = void>(method: string, path: string, body?: unknown): Promise<T> {
@@ -50,7 +60,7 @@ export function useLoad<T>(path: string, onLoggedOut: () => void): Loaded<T> {
     reload()
     const refresh = () => {
       // Never reload over a form that is being edited.
-      if (!document.hidden && !document.querySelector('form')) reload()
+      if (!document.hidden && !document.querySelector('form:not(.activity form), form[data-dirty]')) reload()
     }
     const timer = setInterval(refresh, 30_000)
     document.addEventListener('visibilitychange', refresh)
@@ -78,6 +88,8 @@ export const monthYear = format({ month: 'long', year: 'numeric' }) // January 2
 export const addDays = (day: string, n: number) => new Date(Date.parse(day) + n * 86_400_000).toISOString().slice(0, 10)
 export const monday = (day: string) => addDays(day, -((new Date(day).getUTCDay() + 6) % 7))
 export const today = () => new Date().toLocaleDateString('sv-SE') // Sweden writes 2027-01-08; uses the local time zone
+
+export const moment = (time: string) => new Date(time).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) // 8 Jan, 14:30
 
 export const isLate = (m: Micro) => !m.done_at && m.planned_date !== null && m.planned_date < today()
 export const count = (n: number, thing: string) => `${n} ${thing}${n === 1 ? '' : 's'}`

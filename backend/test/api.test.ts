@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { after, before, test } from 'node:test'
 import bcrypt from 'bcryptjs'
 import pg from 'pg'
-import { backup } from '../scripts/backup.ts'
+import { backup, tables } from '../scripts/backup.ts'
 import { startDb } from '../scripts/dev-db.ts'
 
 const TOKEN = 'test-token-test-token-test-token-test'
@@ -280,6 +280,125 @@ test('only admins manage people, and a change takes effect at once', async () =>
   assert.equal((await call(admin, 'PATCH', '/api/users/99999', { name: 'x' })).status, 404)
 })
 
+test('a sprint starts once, one at a time, and completing it returns open work to the backlog', async () => {
+  const sprint = async (name: string) => (await call(admin, 'POST', '/api/sprints', { name })).body.id
+  const [one, two] = [await sprint('Sprint 1'), await sprint('Sprint 2')]
+  const edit = (id: number, body: object, who = admin) => call(who, 'PATCH', `/api/sprints/${id}`, body)
+  assert.equal((await edit(one, { state: 'active' })).body.error, 'Add a task to this sprint first')
+  const open = await newTask({ sprint_id: one, type: 'bug', priority: 'high' })
+  assert.deepEqual([open.sprint_id, open.type, open.priority], [one, 'bug', 'high'])
+  const done = await newTask({ sprint_id: one, micro_tasks: [] })
+  await newTask({ sprint_id: two })
+  assert.equal((await call(admin, 'PATCH', `/api/tasks/${done.id}`, { status: 'done' })).status, 204)
+
+  assert.equal((await edit(one, { state: 'closed' })).status, 409)
+  assert.equal((await edit(one, { start_date: '2027-01-08', end_date: '2027-01-01' })).status, 400)
+  assert.equal((await edit(one, { state: 'active' })).status, 204)
+  assert.equal((await edit(two, { state: 'active' })).body.error, 'Complete the running sprint first')
+  assert.equal((await call(admin, 'DELETE', `/api/sprints/${one}`)).status, 409)
+  assert.equal((await edit(one, { state: 'closed' })).status, 204)
+  assert.equal((await getTask(open.id)).sprint_id, null)
+  assert.equal((await getTask(done.id)).sprint_id, one)
+  assert.equal((await call(admin, 'PATCH', `/api/tasks/${open.id}`, { sprint_id: one })).status, 409)
+  assert.equal((await call(admin, 'PATCH', `/api/tasks/${open.id}`, { sprint_id: 999999 })).status, 400)
+  const repeat = (sprint_id: number, external_ref: string) => call(token, 'POST', '/api/tasks', { tasks: [{ title: 'Again', external_ref, sprint_id }] })
+  assert.equal((await repeat(two, 'again')).status, 201)
+  await edit(two, { state: 'active' })
+  await edit(two, { state: 'closed' })
+  assert.equal((await repeat(two, 'again')).body.tasks[0].created, false)
+  assert.equal((await repeat(two, 'new')).status, 409)
+  assert.equal((await call(admin, 'DELETE', `/api/sprints/${await sprint('Sprint 3')}`)).status, 204)
+
+  for (const who of [asha, token]) {
+    assert.equal((await call(who, 'POST', '/api/sprints', { name: 'x' })).status, 403)
+    assert.equal((await edit(one, { name: 'x' }, who)).status, 403)
+  }
+  assert.equal((await call(asha, 'PATCH', `/api/tasks/${open.id}`, { priority: 'low' })).status, 403)
+  assert.equal((await call(admin, 'PATCH', `/api/tasks/${open.id}`, { priority: 'urgent' })).status, 400)
+})
+
+test('everyone can comment, only the writer or an admin can delete it, and changes are recorded', async () => {
+  const task = await newTask()
+  const comment = (who: Who, body: unknown) => call(who, 'POST', `/api/tasks/${task.id}/comments`, { body })
+  const mine = (await comment(asha, ' Looks good ')).body.id
+  for (const bad of ['', ' ', 5, 'x'.repeat(5001)]) assert.equal((await comment(asha, bad)).status, 400)
+  assert.equal((await comment(token, 'x')).status, 403)
+  await call(admin, 'PATCH', `/api/tasks/${task.id}`, { status: 'review', priority: 'medium' })
+  await call(asha, 'PATCH', `/api/micro-tasks/${task.micro_tasks[0].id}`, { done: true })
+  const activity = async () => (await call(ben, 'GET', `/api/tasks/${task.id}/activity`)).body.map((a: any) => [a.kind, a.user_name, a.body])
+  assert.deepEqual(await activity(), [
+    ['history', 'asha', 'finished "Text"'],
+    ['history', 'admin', 'moved it from To do to Review'],
+    ['comment', 'asha', 'Looks good'],
+    ['history', 'admin', 'created it'],
+  ])
+  assert.equal((await call(ben, 'DELETE', `/api/comments/${mine}`)).status, 403)
+  assert.equal((await call(asha, 'DELETE', `/api/comments/${mine}`)).status, 204)
+  const bens = (await comment(ben, 'Mine')).body.id
+  assert.equal((await call(admin, 'DELETE', `/api/comments/${bens}`)).status, 204)
+  assert.equal((await activity()).length, 3)
+})
+
+test('blocked marks, labels, limits and updates follow the rules', async () => {
+  const task = await newTask({ labels: [' Web ', 'web', 'Urgent'] })
+  assert.deepEqual(task.labels, ['web', 'urgent'])
+  const edit = (who: Who, body: object) => call(who, 'PATCH', `/api/tasks/${task.id}`, body)
+  for (const labels of [null, 'web', [''], ['a,b'], ['x'.repeat(31)], Array(11).fill('x')]) assert.equal((await edit(admin, { labels })).status, 400)
+  assert.equal((await edit(asha, { labels: [] })).status, 403)
+
+  await call(ben, 'POST', '/api/updates/seen')
+  assert.equal((await edit(asha, { blocked: ' Waiting for prices ' })).status, 204)
+  assert.equal((await getTask(task.id)).blocked, 'Waiting for prices')
+  assert.equal((await edit(admin, { blocked: '' })).status, 400)
+  const unread = async (who: Who) => (await call(who, 'GET', '/api/updates')).body.filter((u: any) => u.unread).map((u: any) => [u.task_id, u.user_name, u.body])
+  assert.deepEqual(await unread(ben), [[task.id, 'asha', 'marked it as blocked: Waiting for prices']])
+  assert.ok(!(await unread(asha)).some(([, name]: string[]) => name === 'asha'), 'nobody is told about their own changes')
+  assert.deepEqual(await unread(admin), [], 'an admin without work in the task is not told')
+  await call(ben, 'POST', '/api/updates/seen')
+  assert.deepEqual(await unread(ben), [])
+
+  for (const m of task.micro_tasks) await call(admin, 'PATCH', `/api/micro-tasks/${m.id}`, { done: true })
+  assert.equal((await edit(admin, { status: 'done' })).status, 204)
+  assert.equal((await getTask(task.id)).blocked, null)
+
+  const limit = (who: Who, status: string, max: unknown) => call(who, 'PUT', `/api/limits/${status}`, { max })
+  assert.equal((await limit(asha, 'review', 2)).status, 403)
+  assert.equal((await limit(admin, 'done', 2)).status, 404)
+  for (const bad of [0, 1.5, 100, '3', undefined]) assert.equal((await limit(admin, 'review', bad)).status, 400)
+  await limit(admin, 'review', 2)
+  await limit(admin, 'review', 3)
+  assert.deepEqual((await call(asha, 'GET', '/api/limits')).body, { review: 3 })
+  await limit(admin, 'review', null)
+  await limit(admin, 'in_progress', 4)
+  assert.deepEqual((await call(asha, 'GET', '/api/limits')).body, { in_progress: 4 })
+})
+
+test('tasks keep the order people give them', async () => {
+  const [a, b, c] = [await newTask({ title: 'A' }), await newTask({ title: 'B' }), await newTask({ title: 'C' })]
+  const mine = [a.id, b.id, c.id]
+  const order = async () => (await call(admin, 'GET', '/api/tasks')).body.filter((t: any) => mine.includes(t.id)).map((t: any) => t.title).join('')
+  const put = async (task: any, before_id: unknown, who = admin) => (await call(who, 'PATCH', `/api/tasks/${task.id}`, { before_id })).status
+  assert.equal(await order(), 'ABC')
+  assert.equal(await put(c, a.id), 204)
+  assert.equal(await order(), 'CAB')
+  assert.equal(await put(c, null, asha), 204)
+  assert.equal(await order(), 'ABC')
+  assert.equal(await put(b, b.id), 204)
+  assert.equal(await order(), 'ABC')
+  // Swapping two tasks into the same gap many times must not run out of room.
+  for (let i = 0; i < 80; i++) await put(i % 2 ? a : b, c.id)
+  assert.equal(await order(), 'BAC')
+  const first = (await call(admin, 'GET', '/api/tasks')).body[0]
+  await put(c, first.id)
+  assert.equal((await call(admin, 'GET', '/api/tasks')).body[0].id, c.id)
+  await newTask({ title: 'D' })
+  assert.equal((await call(admin, 'GET', '/api/tasks')).body.at(-1).title, 'D')
+  assert.equal(await put(a, 999999), 409)
+  assert.equal(await put(a, 'x'), 400)
+  const bens = await newTask({ micro_tasks: [{ title: 'x', assignee_email: 'ben@example.com' }] })
+  assert.equal(await put(bens, a.id, asha), 403)
+})
+
 test('the last active admin cannot be removed', async () => {
   const { id } = (await call(admin, 'GET', '/api/me')).body
   for (const body of [{ role: 'member' }, { active: false }]) {
@@ -289,7 +408,9 @@ test('the last active admin cannot be removed', async () => {
 })
 
 test('a backup restores everything, only into an empty database, and never saves an empty one', async () => {
-  await newTask({ title: 'Zoë’s "task"', due_date: '2027-01-31' })
+  const { id: sprint_id } = (await call(admin, 'POST', '/api/sprints', { name: 'Saved' })).body
+  const saved = await newTask({ title: 'Zoë’s "task"', due_date: '2027-01-31', sprint_id, type: 'story', labels: ['a b', 'c'] })
+  await call(admin, 'POST', `/api/tasks/${saved.id}/comments`, { body: 'Keep me' })
   const dir = mkdtempSync(join(tmpdir(), 'task-board-backup-'))
   for (let day = 1; day <= 31; day++) writeFileSync(join(dir, `2020-01-${String(day).padStart(2, '0')}.json`), '')
   const file = (await backup(db.url, dir))!
@@ -304,17 +425,24 @@ test('a backup restores everything, only into an empty database, and never saves
 
   const copy = new pg.Client(url)
   await copy.connect()
-  for (const table of ['users', 'tasks', 'micro_tasks']) {
+  for (const table of tables) {
     const all = `select * from ${table} order by id`
     assert.deepEqual((await copy.query(all)).rows, (await pool.query(all)).rows)
   }
   const added = await copy.query(`insert into tasks (title) values ('next') returning id = (select max(id) + 1 from tasks) as ok`)
   assert.ok(added.rows[0].ok)
-  await copy.query('truncate tasks, micro_tasks')
+  await copy.query('truncate tasks, micro_tasks, sprints, comments, history, column_limits')
   await backup(url, dir) // people but no tasks yet
-  await copy.query('truncate users, micro_tasks')
+  await copy.query('truncate users, tasks, micro_tasks, comments, history')
   assert.equal(await restore(), 0)
-  await copy.query('truncate users, tasks, micro_tasks')
+
+  // A backup from before types, priorities and sprints existed.
+  await copy.query('truncate users, tasks, micro_tasks, comments, history')
+  const users = (await pool.query('select * from users')).rows
+  writeFileSync(file, JSON.stringify({ users, tasks: [{ id: 7, title: 'Old', description: '', status: 'review', due_date: null, created_at: '2026-12-25', updated_at: '2026-12-25' }], micro_tasks: null }))
+  assert.equal(await restore(), 0)
+  assert.deepEqual((await copy.query('select id, status, type, priority from tasks')).rows, [{ id: 7, status: 'review', type: 'task', priority: 'medium' }])
+  await copy.query('truncate users, tasks, micro_tasks, comments, history')
   await copy.end()
   assert.equal(await backup(url, dir), undefined)
 })

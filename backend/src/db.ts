@@ -8,7 +8,7 @@ export const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL })
 // Without a listener, a dropped idle connection would crash the app.
 pool.on('error', (err) => console.error('Database connection lost:', err.message))
 
-// shortcut: only creates missing tables, add real migrations when a column first changes
+// shortcut: only adds missing tables and columns, add real migrations when a column first changes
 export const migrate = () => pool.query(readFileSync(new URL('schema.sql', import.meta.url), 'utf8'))
 
 export async function transaction<T>(run: (db: pg.PoolClient) => Promise<T>): Promise<T> {
