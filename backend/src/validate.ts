@@ -53,6 +53,8 @@ export const limitRules: Rules = {
 export const commentRules: Rules = {
   body: (v) => text(v) || ((v as string).length > 5000 && 'must be at most 5000 characters'),
 }
+export const newPostRules: Rules = { ...commentRules, parent_id: idOf('a question') }
+export const editPostRules: Rules = { solved: (v) => typeof v !== 'boolean' && 'must be true or false' }
 
 export const emailKey = (v: unknown) => (typeof v === 'string' ? v.trim().toLowerCase() : '')
 

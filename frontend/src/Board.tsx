@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { type Activity, api, count, type Loaded, type Micro, moment, shortDay, type Sprint, type Status, type Task, today, useLoad, weekdayDay } from './api.ts'
-import { Avatar, dropBefore, Form, Late, Link, Labels, LoadState, MicroFields, navigate, NewTask, okToLeave, PersonFilter, PriorityIcon, QuickAdd, readMicros, readTask, SprintSelect, TaskFields, Tick, TypeIcon, useApp } from './ui.tsx'
+import { Avatar, dropBefore, Form, Late, Link, Labels, LoadState, MicroFields, navigate, NewTask, okToLeave, PersonFilter, PriorityIcon, QuickAdd, readMicros, readTask, SprintSelect, TaskFields, Tick, TypeIcon, useApp, WriteBox } from './ui.tsx'
 
 export const columns: [Status, string][] = [['todo', 'To do'], ['in_progress', 'In progress'], ['review', 'Review'], ['done', 'Done']]
 
@@ -312,8 +312,6 @@ function Details({ task, reload: reloadTasks, first, back }: { task: Task; reloa
 function ActivityList({ task, activity }: { task: Task; activity: Loaded<Activity[]> }) {
   const { me, save } = useApp()
   const [kind, setKind] = useState<Activity['kind']>('comment')
-  const [sent, setSent] = useState(0) // a new key empties the comment box
-  const box = useRef<HTMLTextAreaElement>(null)
   const shown = activity.data?.filter((a) => a.kind === kind)
   return (
     <section className="activity" aria-label="Activity">
@@ -322,14 +320,10 @@ function ActivityList({ task, activity }: { task: Task; activity: Loaded<Activit
         <button aria-pressed={kind === 'history'} onClick={() => okToLeave() && setKind('history')}>History</button>
       </div>
       {kind === 'comment' && (
-        <Form key={sent} submit="Comment" onSave={async () => {
-          const body = box.current!.value
+        <WriteBox submit="Comment" label="Add a comment" send={async (body) => {
           await api('POST', `/tasks/${task.id}/comments`, { body })
-          if (box.current?.value === body) setSent(sent + 1) // keep what was typed while sending
           activity.reload()
-        }}>
-          <textarea ref={box} name="body" rows={2} required maxLength={5000} aria-label="Add a comment" placeholder="Add a comment" />
-        </Form>
+        }} />
       )}
       <LoadState loaded={activity} />
       <ul className="micros">

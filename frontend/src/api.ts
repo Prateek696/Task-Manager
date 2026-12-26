@@ -10,7 +10,8 @@ export type Sprint = { id: number; name: string; start_date: string | null; end_
 export type Activity = {
   id: number; kind: 'comment' | 'history'; user_id: number | null; user_name: string | null; user_colour: string | null; body: string; created_at: string
 }
-export type Update = Activity & { task_id: number; task_title: string; unread: boolean }
+export type Update = Omit<Activity, 'kind'> & { kind: Activity['kind'] | 'question' | 'reply'; task_id: number | null; task_title: string | null; unread: boolean }
+export type Post = { id: number; parent_id: number | null; user_id: number; user_name: string; user_colour: string; body: string; solved: boolean; created_at: string }
 export type Micro = {
   id: number; task_id: number; title: string; assignee_id: number; assignee_name: string; assignee_colour: string
   planned_date: string | null; done_at: string | null
@@ -92,4 +93,4 @@ export const today = () => new Date().toLocaleDateString('sv-SE') // Sweden writ
 export const moment = (time: string) => new Date(time).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) // 8 Jan, 14:30
 
 export const isLate = (m: Micro) => !m.done_at && m.planned_date !== null && m.planned_date < today()
-export const count = (n: number, thing: string) => `${n} ${thing}${n === 1 ? '' : 's'}`
+export const count = (n: number, thing: string, things = `${thing}s`) => `${n} ${n === 1 ? thing : things}`

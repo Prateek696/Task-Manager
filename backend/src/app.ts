@@ -5,7 +5,7 @@ import type pg from 'pg'
 import { allow, identify, login, logout, memberMaySendOnly, startSession } from './auth.ts'
 import { pool, transaction } from './db.ts'
 import { addPerson, hashPassword } from './people.ts'
-import { check, commentRules, editMicroRules, editPersonRules, editSprintRules, editTaskRules, emailKey, fail, findProblems, isDate, limitRules, newMicroRules, newPersonRules, newSprintRules, newTaskRules } from './validate.ts'
+import { check, commentRules, editMicroRules, editPersonRules, editPostRules, editSprintRules, editTaskRules, emailKey, fail, findProblems, isDate, limitRules, newMicroRules, newPersonRules, newPostRules, newSprintRules, newTaskRules } from './validate.ts'
 
 type NewMicro = { title: string; assignee_email: string; planned_date?: string | null; estimate_hours?: number | null }
 type NewTask = {
@@ -323,7 +323,45 @@ api.delete('/comments/:id', allow('admin', 'member'), async (req, res) => {
   res.status(204).end()
 })
 
-/** What other people did on the tasks where this person has work. */
+api.get('/posts', allow('admin', 'member'), async (_req, res) => {
+  const { rows } = await pool.query('select p.*, u.name as user_name, u.colour as user_colour from posts p join users u on u.id = p.user_id order by p.id')
+  res.json(rows)
+})
+
+api.post('/posts', allow('admin', 'member'), async (req, res) => {
+  check(findProblems(req.body, newPostRules, ['body']))
+  const { rows } = await pool.query(
+    `insert into posts (parent_id, user_id, body)
+     select $1, $2, $3 where $1::int is null or exists (select 1 from posts where id = $1 and parent_id is null)
+     returning id`,
+    [req.body.parent_id, res.locals.user.id, req.body.body.trim()],
+  )
+  if (!rows[0]) throw fail(404, 'This question no longer exists')
+  res.status(201).json(rows[0])
+})
+
+/** Only the writer and admins may change a post. */
+async function checkMyPost(id: unknown, { role, user }: Record<string, any>) {
+  const { rows } = await pool.query('select user_id, parent_id from posts where id = $1', [id])
+  if (!rows[0]) throw fail(404, 'This no longer exists')
+  if (role === 'member' && rows[0].user_id !== user.id) throw fail(403, 'You can change only what you wrote')
+  return rows[0]
+}
+
+api.patch('/posts/:id', allow('admin', 'member'), async (req, res) => {
+  check(findProblems(req.body, editPostRules, ['solved']))
+  if ((await checkMyPost(req.params.id, res.locals)).parent_id) throw fail(400, 'Only a question can be solved')
+  await pool.query('update posts set solved = $2 where id = $1', [req.params.id, req.body.solved])
+  res.status(204).end()
+})
+
+api.delete('/posts/:id', allow('admin', 'member'), async (req, res) => {
+  await checkMyPost(req.params.id, res.locals)
+  await pool.query('delete from posts where id = $1', [req.params.id])
+  res.status(204).end()
+})
+
+/** What other people did on the tasks where this person has work, and everything in Discussion. */
 api.get('/updates', allow('admin', 'member'), async (_req, res) => {
   const { rows } = await pool.query(
     `select a.*, t.title as task_title, u.name as user_name, u.colour as user_colour,
@@ -331,9 +369,10 @@ api.get('/updates', allow('admin', 'member'), async (_req, res) => {
      from (
        select id, 'comment' as kind, task_id, user_id, body, created_at from comments
        union all select id, 'history', task_id, user_id, body, created_at from history
-     ) a join tasks t on t.id = a.task_id left join users u on u.id = a.user_id
+       union all select id, case when parent_id is null then 'question' else 'reply' end, null, user_id, body, created_at from posts
+     ) a left join tasks t on t.id = a.task_id left join users u on u.id = a.user_id
      where a.user_id is distinct from $1
-       and exists (select 1 from micro_tasks m where m.task_id = a.task_id and m.assignee_id = $1)
+       and (a.task_id is null or exists (select 1 from micro_tasks m where m.task_id = a.task_id and m.assignee_id = $1))
      order by a.created_at desc, a.id desc limit 50`,
     [res.locals.user.id],
   )

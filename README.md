@@ -66,7 +66,8 @@ the Board shows all tasks except those finished in an earlier sprint.
 - **Limits:** an admin can set how many tasks a column should have at most. Going over it shows a warning and stops nobody.
 - **Order:** drag a card or a backlog row up or down. Everyone sees the same order.
 - **Shortcuts:** `/` goes to the search box and `C` creates a task.
-- **Updates:** shows each person what others did on the tasks where they have work. There are no emails.
+- **Discussion:** anyone can ask for help, everyone can reply, and the writer or an admin marks it as solved.
+- **Updates:** shows each person what others did on the tasks where they have work, and new messages in Discussion. There are no emails.
 
 ## Deploy on Render
 

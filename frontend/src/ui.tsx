@@ -132,6 +132,23 @@ export function Form({ submit, cancel, onSave, children, ...props }: {
   )
 }
 
+/** A box to write a message in, which empties once it is sent. */
+export function WriteBox({ submit, label, send, cancel, autoFocus }: {
+  submit: string; label: string; send: (body: string) => Promise<void>; cancel?: () => void; autoFocus?: boolean
+}) {
+  const [sent, setSent] = useState(0) // a new key empties the box
+  const box = useRef<HTMLTextAreaElement>(null)
+  return (
+    <Form key={sent} submit={submit} cancel={cancel} onSave={async () => {
+      const body = box.current!.value
+      await send(body)
+      if (box.current?.value === body) setSent(sent + 1) // keep what was typed while sending
+    }}>
+      <textarea ref={box} name="body" rows={2} required maxLength={5000} autoFocus={autoFocus} aria-label={label} placeholder={label} />
+    </Form>
+  )
+}
+
 /** The password is readable from the start: the board's owner asked for no dots. The eye hides it. */
 export function PasswordField({ label, ...props }: { label: string } & React.ComponentProps<'input'>) {
   const [shown, setShown] = useState(true)

@@ -72,7 +72,7 @@ main > h1 { margin-bottom: .8rem; } main > h1 + .note { margin-top: -.8rem; }
 .views [aria-pressed=true] { background: var(--accent); color: var(--on-accent); }
 
 .board { display: flex; gap: 1rem; align-items: flex-start; }
-.columns { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(14rem, 1fr); gap: .75rem; overflow-x: auto; flex: 1; min-width: 0; padding: 3px; }
+.columns { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(14rem, 1fr); gap: .75rem; overflow-x: auto; position: relative; flex: 1; min-width: 0; padding: 3px; }
 .column { background: var(--soft); border-radius: 6px; padding: .5rem; min-height: 70vh; }
 .day .column { min-height: 12rem; }
 .column h2 { display: flex; gap: .5rem; font-size: .8rem; font-weight: 600; color: var(--grey); padding: .4rem; margin-bottom: .3rem; }
@@ -138,7 +138,7 @@ dialog { background: var(--page); color: var(--ink); width: min(46rem, 94vw); bo
 dialog::backdrop { background: rgb(0 0 0 / .4); }
 dialog h2 { margin-bottom: .8rem; }
 
-.scroll { overflow-x: auto; }
+.scroll { overflow-x: auto; position: relative; }
 .week { border-collapse: collapse; table-layout: fixed; width: 100%; min-width: 68rem; }
 .week th, .week td { border: 1px solid var(--line); padding: .4rem; text-align: left; vertical-align: top; }
 .week thead th { background: var(--soft); font-size: .85rem; }
@@ -195,9 +195,14 @@ main .sprint form { max-width: 26rem; background: var(--paper); padding: .75rem;
 .login .primary { width: 100%; }
 
 @media (max-width: 800px) {
-  nav { overflow-x: auto; }
+  nav { overflow-x: auto; position: relative; } /* relative keeps the hidden labels inside the scrolling menu */
   .details { position: fixed; inset: 0; width: auto; border: 0; background: var(--page); padding: 1rem; overflow-y: auto; align-content: start; z-index: 1; }
   header { padding: 0 .75rem; } main { padding: .75rem; }
   .shell { flex-direction: column; } main { flex: none; width: 100%; }
   nav { flex-direction: row; width: auto; padding: .4rem .75rem; border-right: 0; border-bottom: 1px solid var(--line); }
 }
+
+.discussion { max-width: 48rem; }
+.discussion .activity { margin-top: 1rem; }
+.discussion section.activity { border: 0; padding: 0; }
+.post { display: flex; gap: .6rem; }

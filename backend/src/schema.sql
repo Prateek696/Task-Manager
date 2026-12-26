@@ -77,3 +77,14 @@ create table if not exists column_limits (
 
 -- The order people chose by dragging. Without one, a task sorts by its number.
 alter table tasks add column if not exists rank numeric;
+
+-- The Discussion page. A question has no parent_id, a reply has the question's.
+create table if not exists posts (
+  id int generated always as identity primary key,
+  parent_id int references posts (id) on delete cascade,
+  user_id int not null references users (id),
+  body text not null,
+  solved boolean not null default false,
+  created_at timestamptz not null default now()
+);
+create index if not exists posts_parent_id on posts (parent_id);

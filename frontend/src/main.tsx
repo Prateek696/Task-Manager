@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { api, type Me, type Person, type Sprint, today, type Update, useLoad } from './api.ts'
 import { Backlog } from './Backlog.tsx'
 import { Board } from './Board.tsx'
+import { Discussion } from './Discussion.tsx'
 import { People } from './People.tsx'
 import { Plan, type PlanView } from './Plan.tsx'
 import { Summary } from './Summary.tsx'
@@ -114,6 +115,7 @@ function LoggedIn({ me, loggedOut, findMe }: { me: Me; loggedOut: () => void; fi
     backlog: ['Backlog', <Backlog openId={openId} />],
     tasks: ['Board', <Board openId={openId} />],
     plan: ['Plan', <Plan plan={plan} setPlan={setPlan} />],
+    discussion: ['Discussion', <Discussion />],
     updates: ['Updates', <Updates loaded={updates} />],
     ...(me.role === 'admin' && { people: ['People', <People />] }),
   }

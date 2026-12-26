@@ -339,6 +339,37 @@ test('everyone can comment, only the writer or an admin can delete it, and chang
   assert.equal((await activity()).length, 3)
 })
 
+test('anyone can ask and reply in Discussion, only the writer or an admin can change it', async () => {
+  const post = (who: Who, body: object) => call(who, 'POST', '/api/posts', body)
+  const list = async () => (await call(ben, 'GET', '/api/posts')).body.map((p: any) => [p.user_name, p.body, p.solved, p.parent_id])
+  await call(ben, 'POST', '/api/updates/seen')
+  const id = (await post(asha, { body: ' How do I export? ' })).body.id
+  const reply = (await post(ben, { body: 'Like this', parent_id: id })).body.id
+  assert.deepEqual(await list(), [['asha', 'How do I export?', false, null], ['ben', 'Like this', false, id]])
+  const unread = (await call(ben, 'GET', '/api/updates')).body.filter((u: any) => u.unread).map((u: any) => [u.kind, u.body])
+  assert.deepEqual(unread, [['question', 'How do I export?']])
+
+  for (const body of ['', ' ', 5, 'x'.repeat(5001)]) assert.equal((await post(asha, { body })).status, 400)
+  assert.equal((await post(asha, { body: 'x', parent_id: 'x' })).status, 400)
+  assert.equal((await post(asha, { body: 'x', parent_id: reply })).status, 404, 'no replies to replies')
+  assert.equal((await post(asha, { body: 'x', parent_id: 999999 })).status, 404)
+  assert.equal((await post(token, { body: 'x' })).status, 403)
+  assert.equal((await call(token, 'GET', '/api/posts')).status, 403)
+
+  const solve = (who: Who, post: number, solved: unknown = true) => call(who, 'PATCH', `/api/posts/${post}`, { solved })
+  assert.equal((await solve(ben, id)).status, 403)
+  assert.equal((await solve(ben, reply)).status, 400)
+  assert.equal((await solve(asha, id, 'yes')).status, 400)
+  assert.equal((await solve(asha, id)).status, 204)
+  assert.equal((await list())[0][2], true)
+
+  assert.equal((await call(asha, 'DELETE', `/api/posts/${reply}`)).status, 403)
+  assert.equal((await call(ben, 'DELETE', `/api/posts/${id}`)).status, 403)
+  assert.equal((await call(admin, 'DELETE', `/api/posts/${id}`)).status, 204)
+  assert.deepEqual(await list(), [], 'the replies go with their question')
+  assert.equal((await solve(admin, id)).status, 404)
+})
+
 test('blocked marks, labels, limits and updates follow the rules', async () => {
   const task = await newTask({ labels: [' Web ', 'web', 'Urgent'] })
   assert.deepEqual(task.labels, ['web', 'urgent'])
@@ -411,6 +442,8 @@ test('a backup restores everything, only into an empty database, and never saves
   const { id: sprint_id } = (await call(admin, 'POST', '/api/sprints', { name: 'Saved' })).body
   const saved = await newTask({ title: 'Zoë’s "task"', due_date: '2027-01-31', sprint_id, type: 'story', labels: ['a b', 'c'] })
   await call(admin, 'POST', `/api/tasks/${saved.id}/comments`, { body: 'Keep me' })
+  const { id: parent_id } = (await call(asha, 'POST', '/api/posts', { body: 'Help' })).body
+  await call(ben, 'POST', '/api/posts', { body: 'Here', parent_id })
   const dir = mkdtempSync(join(tmpdir(), 'task-board-backup-'))
   for (let day = 1; day <= 31; day++) writeFileSync(join(dir, `2020-01-${String(day).padStart(2, '0')}.json`), '')
   const file = (await backup(db.url, dir))!
@@ -431,18 +464,18 @@ test('a backup restores everything, only into an empty database, and never saves
   }
   const added = await copy.query(`insert into tasks (title) values ('next') returning id = (select max(id) + 1 from tasks) as ok`)
   assert.ok(added.rows[0].ok)
-  await copy.query('truncate tasks, micro_tasks, sprints, comments, history, column_limits')
+  await copy.query('truncate tasks, micro_tasks, sprints, comments, history, column_limits, posts')
   await backup(url, dir) // people but no tasks yet
-  await copy.query('truncate users, tasks, micro_tasks, comments, history')
+  await copy.query('truncate users, tasks, micro_tasks, comments, history, posts')
   assert.equal(await restore(), 0)
 
   // A backup from before types, priorities and sprints existed.
-  await copy.query('truncate users, tasks, micro_tasks, comments, history')
+  await copy.query('truncate users, tasks, micro_tasks, comments, history, posts')
   const users = (await pool.query('select * from users')).rows
   writeFileSync(file, JSON.stringify({ users, tasks: [{ id: 7, title: 'Old', description: '', status: 'review', due_date: null, created_at: '2026-12-25', updated_at: '2026-12-25' }], micro_tasks: null }))
   assert.equal(await restore(), 0)
   assert.deepEqual((await copy.query('select id, status, type, priority from tasks')).rows, [{ id: 7, status: 'review', type: 'task', priority: 'medium' }])
-  await copy.query('truncate users, tasks, micro_tasks, comments, history')
+  await copy.query('truncate users, tasks, micro_tasks, comments, history, posts')
   await copy.end()
   assert.equal(await backup(url, dir), undefined)
 })
