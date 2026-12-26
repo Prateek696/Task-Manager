@@ -53,6 +53,10 @@ const labelColour = (label: string) => labelColours[[...label].reduce((sum, c) =
 export const Labels = ({ task }: { task: Task }) => task.labels.map((label) => (
   <span key={label} className="chip label" style={{ '--colour': labelColour(label) } as React.CSSProperties}>{label}</span>
 ))
+/** The coloured band at the top of every page. */
+export const Hero = ({ title, children }: { title: string; children: ReactNode }) => (
+  <div className="hero"><h1>{title}</h1>{children}</div>
+)
 /** A picture beside a word, which screen readers skip. */
 export const Icon = ({ children }: { children: string }) => <span className="icon" aria-hidden="true">{children}</span>
 export const PriorityIcon = ({ priority }: { priority: Priority }) => (

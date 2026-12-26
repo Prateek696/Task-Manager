@@ -102,7 +102,7 @@ api.get('/me', allow('admin', 'member'), (_req, res) => {
 })
 
 api.get('/people', allow('admin', 'member', 'token'), async (_req, res) => {
-  const { rows } = await pool.query('select id, name, email, colour from users where active order by name, id')
+  const { rows } = await pool.query('select id, name, email, colour from users where active order by role, name, id')
   res.json(rows)
 })
 
@@ -111,7 +111,7 @@ const emailTaken = (err: { code?: string }) => {
 }
 
 api.get('/users', allow('admin'), async (_req, res) => {
-  const { rows } = await pool.query('select id, name, email, role, colour, active from users order by active desc, name, id')
+  const { rows } = await pool.query('select id, name, email, role, colour, active from users order by active desc, role, name, id')
   res.json(rows)
 })
 

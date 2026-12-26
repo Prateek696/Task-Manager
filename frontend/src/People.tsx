@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api, type User, useLoad } from './api.ts'
-import { Avatar, Form, LoadState, okToLeave, PasswordField, useApp } from './ui.tsx'
+import { Avatar, Form, Hero, Icon, LoadState, okToLeave, PasswordField, useApp } from './ui.tsx'
 
 /** Only admins see this page. The server checks that too. */
 export function People() {
@@ -41,9 +41,12 @@ export function People() {
 
   return (
     <main>
-      <div className="toolbar"><h1>People</h1><button className="primary new-task" onClick={() => edit('new')}>Add person</button></div>
+      <Hero title="People"><p>Who is on the board, and what they may do</p></Hero>
+      <div className="toolbar"><button className="primary new-task" onClick={() => edit('new')}>Add person</button></div>
       <LoadState loaded={loaded} />
       {loaded.data && (
+        <div className="panels"><section className="panel done">
+        <h2><Icon>👥</Icon> Team</h2>
         <ul className="people">
           {editing === 'new' && <li>{personForm()}</li>}
           {loaded.data.map((user) => (
@@ -54,14 +57,15 @@ export function People() {
                   <div className="grow">
                     <strong>{user.name}</strong>{user.id === me.id && ' (you)'}
                     <small>{user.email}</small>
-                    <small>{user.role === 'admin' ? 'Admin' : 'Member'}{!user.active && ', inactive'}</small>
-                  </div>
+                    </div>
+                  <span className={`lozenge ${!user.active ? 'off' : user.role === 'admin' ? 'todo' : 'in_progress'}`}>{user.role === 'admin' ? 'Admin' : 'Member'}{!user.active && ', inactive'}</span>
                   <button aria-label={`Edit ${user.name}`} onClick={() => edit(user.id)}>Edit</button>
                 </>
               )}
             </li>
           ))}
         </ul>
+        </section></div>
       )}
     </main>
   )

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { type Activity, api, count, type Loaded, type Micro, moment, shortDay, type Sprint, type Status, type Task, today, useLoad, weekdayDay } from './api.ts'
-import { Avatar, dropBefore, Form, Icon, Late, Link, Labels, LoadState, MicroFields, navigate, NewTask, okToLeave, PersonFilter, PriorityIcon, QuickAdd, readMicros, readTask, SprintSelect, TaskFields, Tick, TypeIcon, useApp, WriteBox } from './ui.tsx'
+import { Avatar, dropBefore, Form, Hero, Icon, Late, Link, Labels, LoadState, MicroFields, navigate, NewTask, okToLeave, PersonFilter, PriorityIcon, QuickAdd, readMicros, readTask, SprintSelect, TaskFields, Tick, TypeIcon, useApp, WriteBox } from './ui.tsx'
 
 export const columns: [Status, string][] = [['todo', 'To do'], ['in_progress', 'In progress'], ['review', 'Review'], ['done', 'Done']]
 
@@ -38,8 +38,9 @@ export function Board({ openId }: { openId: number | null }) {
   const move = (id: number, body: { status?: Status; before_id: number | null }) => save('PATCH', `/tasks/${id}`, body, loaded.reload)
   return (
     <main>
-      <h1>{active && !all ? active.name : 'Board'}</h1>
-      {active && !all && loaded.data && <SprintProgress sprint={active} tasks={inView} />}
+      <Hero title={active && !all ? active.name : 'Board'}>
+        {active && !all && loaded.data ? <SprintProgress sprint={active} tasks={inView} /> : <p>Move each task to the right as the work goes on</p>}
+      </Hero>
       <div className="toolbar">
         <input className="search" type="search" placeholder="Search board" aria-label="Search board" value={search} onChange={(e) => setSearch(e.target.value)} />
         <PersonFilter />
@@ -119,14 +120,14 @@ function SprintProgress({ sprint, tasks }: { sprint: Sprint; tasks: Task[] }) {
   const done = tasks.filter((t) => t.status === 'done').length
   const left = sprint.end_date && Math.round((Date.parse(sprint.end_date) - Date.parse(today())) / 86_400_000)
   return (
-    <div className="sprint-progress">
-      <p className="note">
+    <>
+      <p>
         {sprint.start_date && sprint.end_date && `${shortDay(sprint.start_date)} to ${shortDay(sprint.end_date)}, `}
         {done} of {count(tasks.length, 'task')} done
-        {typeof left === 'number' && <>, {left > 0 ? `${count(left, 'day')} left` : left === 0 ? 'ends today' : <strong className="late">{count(-left, 'day')} over</strong>}</>}
+        {typeof left === 'number' && <>, {left > 0 ? `${count(left, 'day')} left` : left === 0 ? 'ends today' : <strong>{count(-left, 'day')} over</strong>}</>}
       </p>
       <progress max={tasks.length || 1} value={done} aria-label="Tasks done in this sprint" />
-    </div>
+    </>
   )
 }
 
@@ -240,7 +241,7 @@ function Details({ task, reload: reloadTasks, first, back }: { task: Task; reloa
   )
 
   return (
-    <aside className="details" ref={panel} tabIndex={-1} aria-label={`TB-${task.id} details`}>
+    <aside className={`details ${task.status}`} ref={panel} tabIndex={-1} aria-label={`TB-${task.id} details`}>
       <div className="details-top"><span className="who"><TypeIcon type={task.type} /> <small>TB-{task.id}</small> <PriorityIcon priority={task.priority} /></span><button onClick={() => navigate(back)}>Close</button></div>
       {editing === 'task' ? (
         <Form submit="Save" cancel={close} onSave={async (form) => {

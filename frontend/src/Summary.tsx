@@ -1,6 +1,6 @@
 import { count, isLate, shortDay, type Task, today, useLoad } from './api.ts'
 import { columns } from './Board.tsx'
-import { Avatar, Icon, Link, LoadState, Tick, useApp } from './ui.tsx'
+import { Avatar, Hero, Icon, Link, LoadState, Tick, useApp } from './ui.tsx'
 
 /** One bar per row, longest = the full width. The numbers are always written beside the bars. */
 function Bars({ title, icon, kind, note, faces, rows }: { title: string; icon: string; kind: string; note: string; faces?: boolean; rows: [name: string, value: number, colour: string][] }) {
@@ -55,8 +55,7 @@ export function Summary() {
       <LoadState loaded={loaded} />
       {loaded.data && (
         <>
-          <section className="hero" aria-label="Today">
-            <h1>{greeting()}, {me.name.split(' ')[0]}</h1>
+          <Hero title={`${greeting()}, ${me.name.split(' ')[0]}`}>
             <p>{mine.length ? `You have ${count(mine.length, 'micro task')} to do${late ? `, and ${late} of them ${late === 1 ? 'is' : 'are'} late` : ''}.` : 'You have nothing left to do right now.'}</p>
             {tasks.length > 0 && (
               <>
@@ -64,7 +63,7 @@ export function Summary() {
                 <p>The team finished {done} of {count(tasks.length, 'task')}</p>
               </>
             )}
-          </section>
+          </Hero>
           <dl className="tiles">{tiles.map(([name, value, icon, kind]) => <div key={name} className={kind}><dt><Icon>{icon}</Icon> {name}</dt><dd>{value}</dd></div>)}</dl>
           <div className="panels">
             <section className="panel todo">

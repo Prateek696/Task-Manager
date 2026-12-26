@@ -1,5 +1,5 @@
 import { addDays, count, dayMonth, fullDay, monday, monthYear, type Person, type PlanItem, shortDay, today, useLoad, weekdayNumber } from './api.ts'
-import { Avatar, Late, Link, LoadState, NewTask, PersonFilter, Tick, useApp } from './ui.tsx'
+import { Avatar, Hero, Icon, Late, Link, LoadState, NewTask, PersonFilter, Tick, useApp } from './ui.tsx'
 
 export type PlanView = { view: 'day' | 'week' | 'month'; day: string }
 const views = ['day', 'week', 'month'] as const
@@ -41,8 +41,8 @@ export function Plan({ plan, setPlan }: { plan: PlanView; setPlan: (plan: PlanVi
   const props = { days, items, rows: [...rows.values()], reload: loaded.reload }
   return (
     <main>
+      <Hero title={heading(plan, days)}><p>Who does what, and when</p></Hero>
       <div className="toolbar">
-        <h1>{heading(plan, days)}</h1>
         <div className="views" role="group" aria-label="View">
           {views.map((view) => (
             <button key={view} aria-pressed={view === plan.view} onClick={() => setPlan({ ...plan, view })}>{view[0].toUpperCase() + view.slice(1)}</button>
@@ -68,11 +68,13 @@ export function Plan({ plan, setPlan }: { plan: PlanView; setPlan: (plan: PlanVi
   )
 }
 
+const colour = (value: string) => ({ '--colour': value }) as React.CSSProperties
+
 type ViewProps = { days: string[]; items: PlanItem[]; rows: Person[]; reload: () => void }
 
 function Item({ item, reload, draggable, person }: { item: PlanItem; reload: () => void; draggable?: boolean; person?: boolean }) {
   return (
-    <div className="item" draggable={draggable} onDragStart={(e) => e.dataTransfer.setData('text/plain', String(item.id))}>
+    <div className="item" style={colour(item.assignee_colour)} draggable={draggable} onDragStart={(e) => e.dataTransfer.setData('text/plain', String(item.id))}>
       <Tick micro={item} reload={reload} />
       <div className="grow">
         <Link to={`/tasks/${item.task_id}`} className={item.done_at ? 'ticked' : ''}>{item.title}</Link>
@@ -89,7 +91,7 @@ function Day({ items, rows, reload }: ViewProps) {
       {rows.map((p) => {
         const mine = planned.filter((m) => m.assignee_id === p.id)
         return (
-          <section key={p.id} className="column" aria-label={p.name}>
+          <section key={p.id} className="column" style={colour(p.colour)} aria-label={p.name}>
             <h2>{p.name} <span>{mine.length}</span></h2>
             {mine.map((m) => <Item key={m.id} item={m} reload={reload} />)}
             {!mine.length && <p className="note">Nothing planned</p>}
@@ -143,8 +145,8 @@ function Week({ days, items, rows, reload }: ViewProps) {
           </tbody>
         </table>
       </div>
-      <section className="unplanned" {...dropOn(null)}>
-        <h2>Not planned</h2>
+      <section className="unplanned review" {...dropOn(null)}>
+        <h2><Icon>📥</Icon> Not planned</h2>
         {unplanned.map((m) => <Item key={m.id} item={m} reload={reload} draggable={isAdmin} person />)}
         {!unplanned.length && <p className="note">Every micro task has a day</p>}
       </section>

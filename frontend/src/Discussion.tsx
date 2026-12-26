@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api, count, moment, type Post, useLoad } from './api.ts'
-import { Avatar, LoadState, okToLeave, useApp, WriteBox } from './ui.tsx'
+import { Avatar, Hero, Icon, LoadState, okToLeave, useApp, WriteBox } from './ui.tsx'
 
 export function Discussion() {
   const { me, loggedOut, save } = useApp()
@@ -26,16 +26,18 @@ export function Discussion() {
   )
   return (
     <main className="discussion">
-      <h1>Discussion</h1>
-      <p className="note">Stuck on something? Ask here. Everyone on the board can see it and reply.</p>
-      <section className="activity" aria-label="Ask a question">
-        <WriteBox submit="Ask" label="What are you having difficulty with?" send={send} />
-      </section>
+      <Hero title="Discussion"><p>Stuck on something? Ask here. Everyone on the board can see it and reply.</p></Hero>
+      <div className="panels">
+        <section className="panel activity dates">
+          <h2><Icon>✏️</Icon> Ask a question</h2>
+          <WriteBox submit="Ask" label="What are you having difficulty with?" send={send} />
+        </section>
+      </div>
       <LoadState loaded={loaded} />
       {questions.map((q) => {
         const replies = posts.filter((p) => p.parent_id === q.id)
         return (
-          <article key={q.id} className="panel activity">
+          <article key={q.id} className={`panel activity question ${q.solved ? 'done' : 'todo'}`}>
             <div className="post">
               <Avatar name={q.user_name} colour={q.user_colour} />
               <div className="grow">{text(q)}</div>

@@ -1,7 +1,7 @@
 import { type DragEvent, useState } from 'react'
 import { addDays, api, count, shortDay, type Sprint, type Task, today, useLoad } from './api.ts'
 import { Assignees, columns, OpenTask } from './Board.tsx'
-import { dropBefore, Form, Labels, Link, LoadState, NewTask, okToLeave, PersonFilter, PriorityIcon, QuickAdd, SprintSelect, TypeIcon, useApp } from './ui.tsx'
+import { dropBefore, Form, Hero, Labels, Link, LoadState, NewTask, okToLeave, PersonFilter, PriorityIcon, QuickAdd, SprintSelect, TypeIcon, useApp } from './ui.tsx'
 
 export function Backlog({ openId }: { openId: number | null }) {
   const { me, person, sprints, reloadSprints, loggedOut, save } = useApp()
@@ -84,7 +84,7 @@ export function Backlog({ openId }: { openId: number | null }) {
 
   return (
     <main>
-      <h1>Backlog</h1>
+      <Hero title="Backlog"><p>Choose what to work on next. Drag a task up, down or into a sprint.</p></Hero>
       <div className="toolbar"><PersonFilter /><NewTask reload={loaded.reload} /></div>
       <LoadState loaded={loaded} />
       {loaded.data && (
@@ -94,11 +94,11 @@ export function Backlog({ openId }: { openId: number | null }) {
               const tasks = tasksIn(s.id)
               const edit = (start: boolean) => okToLeave() && setForm({ id: s.id, start })
               return (
-                <section key={s.id} className="sprint" aria-label={s.name} {...dropOn(s.id)}>
+                <section key={s.id} className={`sprint ${s.state === 'active' ? 'in_progress' : 'todo'}`} aria-label={s.name} {...dropOn(s.id)}>
                   <div className="sprint-top">
                     <h2>{s.name}</h2>
                     {s.state === 'active' && <span className="lozenge in_progress">Running</span>}
-                    <small>{s.start_date && s.end_date && `${shortDay(s.start_date)} to ${shortDay(s.end_date)}, `}{tasks.filter((t) => t.status === 'done').length} of {count(tasks.length, 'task')} done</small>
+                    <small>{s.start_date && s.end_date && `${shortDay(s.start_date)} to ${shortDay(s.end_date)}, `}{tasks.length ? `${tasks.filter((t) => t.status === 'done').length} of ${count(tasks.length, 'task')} done` : 'No tasks yet'}</small>
                     {isAdmin && form?.id !== s.id && (
                       <div className="actions">
                         <button aria-label={`Edit ${s.name}`} onClick={() => edit(false)}>Edit</button>
@@ -115,7 +115,7 @@ export function Backlog({ openId }: { openId: number | null }) {
                 </section>
               )
             })}
-            <section className="sprint" aria-label="Backlog" {...dropOn(null)}>
+            <section className="sprint dates" aria-label="Backlog" {...dropOn(null)}>
               <div className="sprint-top">
                 <h2>Backlog</h2>
                 <small>{count(tasksIn(null).length, 'task')}</small>
