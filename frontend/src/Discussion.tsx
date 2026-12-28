@@ -211,7 +211,7 @@ export function Discussion({ openId }: { openId: number | null }) {
                       <p className="description">{withMentions(post.body)}</p>
                       <small>
                         <button className="link" onClick={() => setReplyTo(post)}>Reply</button>
-                        {isAdmin && <button className="link" aria-label={`Delete the message from ${post.user_name}`} onClick={() => confirm('Delete this message? This cannot be undone.') && save('DELETE', `/posts/${post.id}`, undefined, loaded.reload)}>Delete</button>}
+                        {(isAdmin || mine) && <button className="link" aria-label={`Delete the message from ${post.user_name}`} onClick={() => confirm('Delete this message? This cannot be undone.') && save('DELETE', `/posts/${post.id}`, undefined, loaded.reload)}>Delete</button>}
                         <time title={moment(time)}>{clock(time)}</time>
                       </small>
                     </div>

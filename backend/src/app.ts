@@ -367,8 +367,10 @@ api.post('/posts', allow('admin', 'member'), async (req, res) => {
   res.status(201).json(rows[0])
 })
 
-api.delete('/posts/:id', allow('admin'), async (req, res) => {
-  await pool.query('delete from posts where id = $1', [req.params.id])
+// Everyone may take back what they wrote, admins may delete any message.
+api.delete('/posts/:id', allow('admin', 'member'), async (req, res) => {
+  const { rowCount } = await pool.query("delete from posts where id = $1 and (user_id = $2 or $3 = 'admin')", [req.params.id, res.locals.user.id, res.locals.role])
+  if (!rowCount && res.locals.role !== 'admin') throw fail(403, 'You can only delete your own messages')
   res.status(204).end()
 })
 

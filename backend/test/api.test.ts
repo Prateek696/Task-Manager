@@ -373,7 +373,10 @@ test('groups: admins manage them, members chat in their own, and @ tells the per
   assert.equal(task.discussion_id, id)
   assert.equal((await call(admin, 'POST', '/api/tasks', { tasks: [{ title: 'x', discussion_id: 999999 }] })).status, 400)
 
-  assert.equal((await call(asha, 'DELETE', `/api/posts/${first}`)).status, 403, 'only admins delete')
+  assert.equal((await call(ben, 'DELETE', `/api/posts/${first}`)).status, 403, 'members cannot delete what others wrote')
+  const own = (await post(asha, { body: 'Oops', discussion_id: id })).body.id
+  assert.equal((await call(asha, 'DELETE', `/api/posts/${own}`)).status, 204, 'but they can delete their own')
+  assert.ok(!(await list(asha, 'posts')).some((p: any) => p.id === own))
   assert.equal((await call(admin, 'DELETE', `/api/posts/${first}`)).status, 204)
   assert.deepEqual((await list(ben, 'posts')).map((p: any) => [p.body, p.parent_id]), [['Thanks @benny', null]], 'a reply outlives its message')
   const general = (await post(ben, { body: 'Hello all' })).body.id

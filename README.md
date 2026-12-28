@@ -66,7 +66,7 @@ the Board shows all tasks except those finished in an earlier sprint.
 - **Limits:** an admin can set how many tasks a column should have at most. Going over it shows a warning and stops nobody.
 - **Order:** drag a card or a backlog row up or down. Everyone sees the same order.
 - **Projects:** each has its own board, list, timeline and files. Search looks through all of them.
-- **Discussion:** admins make groups with a name, topic and members, and give tasks in them. Only admins and the group's members can see a group. General is for everyone. Type `@` to mention someone, it shows in their Updates. Only admins can delete.
+- **Discussion:** admins make groups with a name, topic and members, and give tasks in them. Only admins and the group's members can see a group. General is for everyone. Type `@` to mention someone, it shows in their Updates. People can delete their own messages, admins can delete any message, clear a chat or delete a group.
 - **Files:** at most 5 MB each, kept in the database, so they are in the backups too.
 - **Shortcuts:** `/` or `Ctrl K` goes to the search box and `C` creates a task.
 - **Discussion:** anyone can ask for help, everyone can reply, and the writer or an admin marks it as solved.
