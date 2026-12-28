@@ -5,11 +5,11 @@ import type pg from 'pg'
 import { allow, identify, login, logout, memberMaySendOnly, startSession } from './auth.ts'
 import { pool, transaction } from './db.ts'
 import { addPerson, hashPassword } from './people.ts'
-import { check, commentRules, editMicroRules, editPersonRules, editPostRules, editSprintRules, editTaskRules, emailKey, fail, findProblems, isDate, limitRules, newMicroRules, newPersonRules, newPostRules, newSprintRules, newTaskRules, projectRules } from './validate.ts'
+import { check, commentRules, discussionRules, editMicroRules, editPersonRules, editSprintRules, editTaskRules, emailKey, fail, findProblems, isDate, limitRules, newMicroRules, newPersonRules, newPostRules, newSprintRules, newTaskRules, projectRules } from './validate.ts'
 
 type NewMicro = { title: string; assignee_email: string; planned_date?: string | null; estimate_hours?: number | null }
 type NewTask = {
-  external_ref?: string | null; type?: string; priority?: string; labels?: string[]; sprint_id?: number | null; project_id?: number | null; status?: string; title: string; description?: string | null; due_date?: string | null; micro_tasks?: NewMicro[] | null
+  external_ref?: string | null; type?: string; priority?: string; labels?: string[]; sprint_id?: number | null; project_id?: number | null; discussion_id?: number | null; status?: string; title: string; description?: string | null; due_date?: string | null; micro_tasks?: NewMicro[] | null
 }
 
 const microColumns = `m.id, m.task_id, m.title, m.assignee_id, u.name as assignee_name, u.colour as assignee_colour,
@@ -44,6 +44,10 @@ async function checkSprint(db: pg.PoolClient, id: number | null | undefined) {
 
 async function checkProject(db: pg.PoolClient, id: number | null | undefined) {
   if (id && !(await db.query('select 1 from projects where id = $1 for share', [id])).rowCount) throw fail(400, 'project_id: there is no such project')
+}
+
+async function checkDiscussion(db: pg.PoolClient, id: number | null | undefined) {
+  if (id && !(await db.query('select 1 from discussions where id = $1 for share', [id])).rowCount) throw fail(400, 'discussion_id: there is no such discussion group')
 }
 
 const log = (db: pg.PoolClient, taskId: number, user: { id: number } | undefined, body: string) =>
@@ -106,7 +110,7 @@ api.get('/me', allow('admin', 'member'), (_req, res) => {
 })
 
 api.get('/people', allow('admin', 'member', 'token'), async (_req, res) => {
-  const { rows } = await pool.query('select id, name, email, colour from users where active order by role, name, id')
+  const { rows } = await pool.query('select id, name, email, role, colour from users where active order by role, name, id')
   res.json(rows)
 })
 
@@ -176,13 +180,14 @@ api.post('/tasks', allow('admin', 'token'), async (req, res) => {
       if (!known) {
         await checkSprint(db, task.sprint_id)
         await checkProject(db, task.project_id)
+        await checkDiscussion(db, task.discussion_id)
         if (task.status === 'done' && task.micro_tasks?.length) throw fail(409, 'Finish all micro tasks first')
       }
       const inserted = await db.query(
-        `insert into tasks (external_ref, title, description, due_date, type, priority, sprint_id, labels, project_id, status, rank)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, ${lastRank})
+        `insert into tasks (external_ref, title, description, due_date, type, priority, sprint_id, labels, project_id, status, discussion_id, rank)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, ${lastRank})
          on conflict (external_ref) do nothing returning id`,
-        [ref, task.title.trim(), task.description ?? '', task.due_date, task.type ?? 'task', task.priority ?? 'medium', task.sprint_id, cleanLabels(task.labels ?? []), task.project_id, task.status ?? 'todo'],
+        [ref, task.title.trim(), task.description ?? '', task.due_date, task.type ?? 'task', task.priority ?? 'medium', task.sprint_id, cleanLabels(task.labels ?? []), task.project_id, task.status ?? 'todo', task.discussion_id],
       )
       const created = inserted.rows.length > 0
       const { id } = created ? inserted.rows[0] : (await db.query('select id from tasks where external_ref = $1', [ref])).rows[0]
@@ -334,60 +339,89 @@ api.delete('/comments/:id', allow('admin', 'member'), async (req, res) => {
   res.status(204).end()
 })
 
+/** Whether person $1 with role $2 may see discussion d. */
+const maySee = `(d.id is null or $2 = 'admin' or $1 = any(d.members))`
+
+// shortcut: the newest 1000 messages of all groups together. Load them per group, page by page, when chats get longer.
 api.get('/posts', allow('admin', 'member'), async (_req, res) => {
-  const { rows } = await pool.query('select p.*, u.name as user_name, u.colour as user_colour from posts p join users u on u.id = p.user_id order by p.id')
-  res.json(rows)
+  const { rows } = await pool.query(
+    `select p.id, p.parent_id, p.discussion_id, p.user_id, p.body, p.created_at, u.name as user_name, u.colour as user_colour
+     from posts p join users u on u.id = p.user_id left join discussions d on d.id = p.discussion_id
+     where ${maySee} order by p.id desc limit 1000`,
+    [res.locals.user.id, res.locals.role],
+  )
+  res.json(rows.reverse())
 })
 
 api.post('/posts', allow('admin', 'member'), async (req, res) => {
   check(findProblems(req.body, newPostRules, ['body']))
   const { rows } = await pool.query(
-    `insert into posts (parent_id, user_id, body)
-     select $1, $2, $3 where $1::int is null or exists (select 1 from posts where id = $1 and parent_id is null)
+    `insert into posts (user_id, parent_id, body, discussion_id)
+     select $1, $3, $4, $5
+     where ($5::int is null or exists (select 1 from discussions d where d.id = $5 and ${maySee}))
+       and ($3::int is null or exists (select 1 from posts where id = $3 and discussion_id is not distinct from $5))
      returning id`,
-    [req.body.parent_id, res.locals.user.id, req.body.body.trim()],
+    [res.locals.user.id, res.locals.role, req.body.parent_id, req.body.body.trim(), req.body.discussion_id],
   )
-  if (!rows[0]) throw fail(404, 'This question no longer exists')
+  if (!rows[0]) throw fail(404, 'This group or message no longer exists')
   res.status(201).json(rows[0])
 })
 
-/** Only the writer and admins may change a post. */
-async function checkMyPost(id: unknown, { role, user }: Record<string, any>) {
-  const { rows } = await pool.query('select user_id, parent_id from posts where id = $1', [id])
-  if (!rows[0]) throw fail(404, 'This no longer exists')
-  if (role === 'member' && rows[0].user_id !== user.id) throw fail(403, 'You can change only what you wrote')
-  return rows[0]
-}
-
-api.patch('/posts/:id', allow('admin', 'member'), async (req, res) => {
-  check(findProblems(req.body, editPostRules, ['solved']))
-  if ((await checkMyPost(req.params.id, res.locals)).parent_id) throw fail(400, 'Only a question can be solved')
-  await pool.query('update posts set solved = $2 where id = $1', [req.params.id, req.body.solved])
-  res.status(204).end()
-})
-
-api.delete('/posts/:id', allow('admin', 'member'), async (req, res) => {
-  await checkMyPost(req.params.id, res.locals)
+api.delete('/posts/:id', allow('admin'), async (req, res) => {
   await pool.query('delete from posts where id = $1', [req.params.id])
   res.status(204).end()
 })
 
-/** What other people did on the tasks where this person has work, and everything in Discussion. */
+api.get('/discussions', allow('admin', 'member'), async (_req, res) => {
+  res.json((await pool.query(`select * from discussions d where ${maySee} order by id`, [res.locals.user.id, res.locals.role])).rows)
+})
+
+api.post('/discussions', allow('admin'), async (req, res) => {
+  check(findProblems(req.body, discussionRules, ['name']))
+  const { rows } = await pool.query('insert into discussions (name, topic, members) values ($1, $2, $3) returning id',
+    [req.body.name.trim(), req.body.topic?.trim() ?? '', req.body.members ?? []])
+  res.status(201).json(rows[0])
+})
+
+api.patch('/discussions/:id', allow('admin'), async (req, res) => {
+  check(findProblems(req.body, discussionRules, []))
+  const { rowCount } = await pool.query(
+    'update discussions set name = coalesce($2, name), topic = coalesce($3, topic), members = coalesce($4, members) where id = $1',
+    [req.params.id, req.body.name?.trim(), req.body.topic?.trim(), req.body.members])
+  if (!rowCount) throw fail(404, 'This group no longer exists')
+  res.status(204).end()
+})
+
+/** Its messages go too, its tasks stay on the board. */
+api.delete('/discussions/:id', allow('admin'), async (req, res) => {
+  const { rowCount } = await pool.query('delete from discussions where id = $1', [req.params.id])
+  if (!rowCount) throw fail(404, 'This group no longer exists')
+  res.status(204).end()
+})
+
+/** Empties the chat, 0 is General. */
+api.delete('/discussions/:id/posts', allow('admin'), async (req, res) => {
+  await pool.query('delete from posts where discussion_id is not distinct from nullif($1::int, 0)', [req.params.id])
+  res.status(204).end()
+})
+
+/** What other people did on the tasks where this person has work, and every message in the groups they can see. */
 api.get('/updates', allow('admin', 'member'), async (_req, res) => {
   const { rows } = await pool.query(
     `select a.*, t.title as task_title, u.name as user_name, u.colour as user_colour,
-       a.created_at > (select seen_at from users where id = $1) as unread
+       a.created_at > (select seen_at from users where id = $1) as unread, d.id as discussion_id, d.name as discussion_name
      from (
-       select id, 'comment' as kind, task_id, user_id, body, created_at from comments
-       union all select id, 'history', task_id, user_id, body, created_at from history
-       union all select id, case when parent_id is null then 'question' else 'reply' end, null, user_id, body, created_at from posts
-     ) a left join tasks t on t.id = a.task_id left join users u on u.id = a.user_id
-     where a.user_id is distinct from $1
+       select id, 'comment' as kind, task_id, user_id, body, created_at, null::int as discussion_id from comments
+       union all select id, 'history', task_id, user_id, body, created_at, null from history
+       union all select p.id, case when p.parent_id is null then 'question' else 'reply' end, null, p.user_id, p.body, p.created_at, p.discussion_id from posts p
+     ) a left join tasks t on t.id = a.task_id left join users u on u.id = a.user_id left join discussions d on d.id = a.discussion_id
+     where a.user_id is distinct from $1 and ${maySee}
        and (a.task_id is null or exists (select 1 from micro_tasks m where m.task_id = a.task_id and m.assignee_id = $1))
      order by a.created_at desc, a.id desc limit 50`,
-    [res.locals.user.id],
+    [res.locals.user.id, res.locals.role],
   )
-  res.json(rows)
+  const me = new RegExp(`@${RegExp.escape(res.locals.user.name)}(?![\\p{L}\\p{N}])`, 'iu')
+  res.json(rows.map((r) => ({ ...r, mentioned: r.task_id === null && me.test(r.body) })))
 })
 
 api.post('/updates/seen', allow('admin', 'member'), async (_req, res) => {

@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import pg from 'pg'
 
 /** Every table, with the ones that others point to first. */
-export const tables = ['users', 'projects', 'sprints', 'tasks', 'micro_tasks', 'comments', 'history', 'column_limits', 'posts', 'files']
+export const tables = ['users', 'projects', 'discussions', 'sprints', 'tasks', 'micro_tasks', 'comments', 'history', 'column_limits', 'posts', 'files']
 
 /** Saves all data to one file per day and keeps the newest 30. For the local database only: Render makes its own backups. */
 export async function backup(url: string, dir: string) {

@@ -33,6 +33,7 @@ const taskFields: Rules = {
 export const newTaskRules: Rules = {
   ...taskFields,
   status,
+  discussion_id: optional(idOf('a discussion group')),
   external_ref: optional(text),
   micro_tasks: optional((v) => (!Array.isArray(v) || v.length > 50) && 'must be a list of at most 50 micro tasks'),
 }
@@ -57,11 +58,11 @@ export const editSprintRules: Rules = {
 export const limitRules: Rules = {
   max: optional((v) => !(Number.isInteger(v) && Number(v) >= 1 && Number(v) <= 99) && 'must be a whole number from 1 to 99'),
 }
+export const discussionRules: Rules = { name: projectRules.name, topic: projectRules.description, members: (v) => !(Array.isArray(v) && v.length <= 500 && v.every((id) => !idOf('a person')(id))) && 'must be a list of the numbers of people' }
 export const commentRules: Rules = {
   body: (v) => text(v) || ((v as string).length > 5000 && 'must be at most 5000 characters'),
 }
-export const newPostRules: Rules = { ...commentRules, parent_id: idOf('a question') }
-export const editPostRules: Rules = { solved: (v) => typeof v !== 'boolean' && 'must be true or false' }
+export const newPostRules: Rules = { ...commentRules, parent_id: idOf('a message'), discussion_id: idOf('a discussion group') }
 
 export const emailKey = (v: unknown) => (typeof v === 'string' ? v.trim().toLowerCase() : '')
 

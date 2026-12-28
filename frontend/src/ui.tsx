@@ -87,7 +87,7 @@ export const Hero = ({ title, icon, done = 0, total = 0, children }: { title: st
     {total > 0 && <Progress label="Tasks done" done={done} total={total} />}
   </div>
 )
-export const Tile = ({ project }: { project: Project }) => (
+export const Tile = ({ project }: { project: Pick<Project, 'name' | 'colour'> }) => (
   <span className="tile" style={{ '--colour': project.colour } as React.CSSProperties} aria-hidden="true">{projectCode(project.name)}</span>
 )
 
@@ -175,6 +175,7 @@ const drawings: Record<string, string> = {
   edit: 'M4 20h4L19 9l-4-4L4 16z',
   inbox: 'M4 13l3-9h10l3 9v7H4zM4 13h5l1 3h4l1-3h5',
   warning: 'M12 4L2.5 20h19zM12 10v4M12 17h.01',
+  dots: 'M12 5h.01M12 12h.01M12 19h.01',
   flag: 'M5 21V4h13l-3 4 3 4H5',
   todo: circle,
   in_progress: `${circle}|M10 8.5l5.5 3.5-5.5 3.5z`,
@@ -296,10 +297,24 @@ export function Form({ submit, cancel, onSave, children, ...props }: {
   )
 }
 
-/** A box to write a message in, which empties once it is sent. */
-export function WriteBox({ submit, label, send, cancel, autoFocus }: {
-  submit: string; label: string; send: (body: string) => Promise<void>; cancel?: () => void; autoFocus?: boolean
+/** A box to write a message in, which empties once it is sent. With `chat`, Enter sends and typing @ lists those people. */
+export function WriteBox({ submit, label, send, cancel, autoFocus, chat }: {
+  submit: string; label: string; send: (body: string) => Promise<void>; cancel?: () => void; autoFocus?: boolean; chat?: Person[]
 }) {
+  const [typed, setTyped] = useState<string | null>(null) // what follows the @ before the cursor
+  const found = typed === null ? [] : (chat ?? []).filter((p) => p.name.toLowerCase().startsWith(typed.toLowerCase()))
+  const look = () => {
+    const { value, selectionStart } = box.current!
+    setTyped(value.slice(0, selectionStart).match(/(?:^|\s)@([^@\n]*)$/)?.[1] ?? null)
+  }
+  const insert = (text: string, replace = 0) => {
+    const { selectionStart: end } = box.current!
+    box.current!.setRangeText(text, end - replace, end, 'end')
+    box.current!.focus()
+    box.current!.form!.dataset.dirty = 'yes'
+    setTyped(null)
+  }
+  const mention = (name: string) => insert(`@${name} `, typed!.length + 1)
   const [sent, setSent] = useState(0) // a new key empties the box
   const box = useRef<HTMLTextAreaElement>(null)
   return (
@@ -308,7 +323,29 @@ export function WriteBox({ submit, label, send, cancel, autoFocus }: {
       await send(body)
       if (box.current?.value === body) setSent(sent + 1) // keep what was typed while sending
     }}>
-      <textarea ref={box} name="body" rows={2} required maxLength={5000} autoFocus={autoFocus} aria-label={label} placeholder={label} />
+      <textarea ref={box} name="body" rows={2} required maxLength={5000} autoFocus={autoFocus || (!!chat && sent > 0)} aria-label={label} placeholder={label}
+        {...(chat && { onInput: look, onClick: look, onKeyDown: (e: React.KeyboardEvent) => {
+          // While a word is being composed, for example in Hindi, Enter belongs to the keyboard.
+          if (e.nativeEvent.isComposing || e.shiftKey || (e.key !== 'Enter' && !(e.key === 'Escape' && found.length))) return
+          e.preventDefault()
+          if (e.key === 'Escape') setTyped(null)
+          else if (found.length) mention(found[0].name)
+          else box.current!.form!.requestSubmit()
+        } })} />
+      {found.length > 0 && (
+        <div className="mentions" role="group" aria-label="Mention a person">
+          {found.map((p) => <button key={p.id} type="button" onClick={() => mention(p.name)}><Avatar {...p} /> {p.name}</button>)}
+        </div>
+      )}
+      {chat && (
+        <div className="emojis" role="group" aria-label="Quick add">
+          <button type="button" aria-label="Mention someone" title="Mention someone" onClick={() => {
+            insert(/(^|\s)$/.test(box.current!.value.slice(0, box.current!.selectionStart)) ? '@' : ' @')
+            setTyped('')
+          }}>@</button>
+          {['👍', '🙏', '🎉', '✅', '🔥', '😊'].map((emoji) => <button key={emoji} type="button" aria-label={`Add ${emoji}`} onClick={() => insert(emoji)}>{emoji}</button>)}
+        </div>
+      )}
     </Form>
   )
 }

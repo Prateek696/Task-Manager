@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 export type Me = { id: number; name: string; role: 'admin' | 'member'; colour: string }
-export type Person = { id: number; name: string; email?: string; colour: string }
+export type Person = { id: number; name: string; email?: string; role?: Me['role']; colour: string }
 export type User = Me & { email: string; active: boolean }
 export type Status = 'todo' | 'in_progress' | 'review' | 'done'
 export type TaskType = 'task' | 'bug' | 'story'
@@ -10,8 +10,9 @@ export type Sprint = { id: number; name: string; start_date: string | null; end_
 export type Activity = {
   id: number; kind: 'comment' | 'history'; user_id: number | null; user_name: string | null; user_colour: string | null; body: string; created_at: string
 }
-export type Update = Omit<Activity, 'kind'> & { kind: Activity['kind'] | 'question' | 'reply'; task_id: number | null; task_title: string | null; unread: boolean }
-export type Post = { id: number; parent_id: number | null; user_id: number; user_name: string; user_colour: string; body: string; solved: boolean; created_at: string }
+export type Update = Omit<Activity, 'kind'> & { kind: Activity['kind'] | 'question' | 'reply'; task_id: number | null; task_title: string | null; unread: boolean; mentioned: boolean; discussion_id: number | null; discussion_name: string | null }
+export type DiscussionGroup = { id: number; name: string; topic: string; members: number[] }
+export type Post = { id: number; parent_id: number | null; discussion_id: number | null; user_id: number; user_name: string; user_colour: string; body: string; created_at: string }
 export type Micro = {
   id: number; task_id: number; title: string; assignee_id: number; assignee_name: string; assignee_colour: string
   planned_date: string | null; done_at: string | null
@@ -23,6 +24,8 @@ export type Task = {
   id: number; title: string; description: string; status: Status; due_date: string | null; micro_tasks: Micro[]
   type: TaskType; priority: Priority; sprint_id: number | null; project_id: number | null; updated_at: string
   labels: string[]
+  discussion_id: number | null
+  created_at: string
   blocked: string | null // why it is stuck
 }
 
@@ -45,8 +48,8 @@ export async function api<T = void>(method: string, path: string, body?: unknown
 
 export type Loaded<T> = { data?: T; error?: string; reload: () => void }
 
-/** Loads `path`, then again every 30 seconds and when the user returns to the tab. */
-export function useLoad<T>(path: string, onLoggedOut: () => void): Loaded<T> {
+/** Loads `path`, then again every 30 seconds and when the user returns to the tab. `live` is for chats: every 4 seconds, also while typing. */
+export function useLoad<T>(path: string, onLoggedOut: () => void, live = false): Loaded<T> {
   const [state, setState] = useState<{ path: string; data?: T; error?: string }>({ path })
   const latest = useRef(0)
   const reload = useCallback(async () => {
@@ -64,16 +67,16 @@ export function useLoad<T>(path: string, onLoggedOut: () => void): Loaded<T> {
     reload()
     const refresh = () => {
       // Never reload over a form that is being edited.
-      if (!document.hidden && !document.querySelector('form:not(.activity form), form[data-dirty]')) reload()
+      if (!document.hidden && (live || !document.querySelector('form:not(.activity form), form[data-dirty]'))) reload()
     }
-    const timer = setInterval(refresh, 30_000)
+    const timer = setInterval(refresh, live ? 4000 : 30_000)
     document.addEventListener('visibilitychange', refresh)
     return () => {
       latest.current++
       clearInterval(timer)
       document.removeEventListener('visibilitychange', refresh)
     }
-  }, [reload])
+  }, [reload, live])
   return state.path === path ? { ...state, reload } : { reload }
 }
 

@@ -64,7 +64,7 @@ function Login({ onLogin }: { onLogin: (me: Me) => void }) {
   )
 }
 
-const icons: Record<string, string> = { summary: 'home', tasks: 'grid', mine: 'done', projects: 'folder', people: 'people', updates: 'bell' }
+const icons: Record<string, string> = { summary: 'home', tasks: 'grid', mine: 'done', projects: 'folder', discussion: 'chat', people: 'people', updates: 'bell' }
 
 function read<T>(key: string, empty: T): T {
   try {
@@ -160,7 +160,7 @@ function LoggedIn({ me, loggedOut, findMe }: { me: Me; loggedOut: () => void; fi
     files: ['Files', <Files />],
     mine: ['My Tasks', <MyTasks />],
     projects: ['Projects', <Projects />],
-    discussion: ['Discussion', <Discussion />],
+    discussion: ['Discussion', <Discussion openId={openId} />],
     ...(me.role === 'admin' && { people: ['Team', <People />] }),
     updates: ['Updates', <Updates loaded={updates} />],
   }
@@ -191,7 +191,6 @@ function LoggedIn({ me, loggedOut, findMe }: { me: Me; loggedOut: () => void; fi
           <Menu label="Your account" face={<><Avatar name={me.name.trim()[0]} colour="#0c66e4" /><Icon>down</Icon></>}>
             <strong>{me.name}</strong>
             <small>{me.role === 'admin' ? 'Admin' : 'Member'}</small>
-            <Link to="/discussion">Discussion</Link>
             <ThemeButton />
             <button className="link" onClick={logOut}>Log out</button>
           </Menu>

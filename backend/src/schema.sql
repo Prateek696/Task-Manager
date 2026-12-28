@@ -78,7 +78,7 @@ create table if not exists column_limits (
 -- The order people chose by dragging. Without one, a task sorts by its number.
 alter table tasks add column if not exists rank numeric;
 
--- The Discussion page. A question has no parent_id, a reply has the question's.
+-- The Discussion page. A reply has the parent_id of the message it answers.
 create table if not exists posts (
   id int generated always as identity primary key,
   parent_id int references posts (id) on delete cascade,
@@ -107,3 +107,19 @@ create table if not exists files (
   data bytea not null,
   created_at timestamptz not null default now()
 );
+
+-- Groups on the Discussion page, made by admins. Only admins and the people in members can see one.
+-- A message without a group is in General, which is for everyone.
+create table if not exists discussions (
+  id int generated always as identity primary key,
+  name text not null,
+  topic text not null default ''
+);
+alter table discussions add column if not exists members int[] not null default '{}';
+alter table posts add column if not exists discussion_id int references discussions (id);
+create index if not exists posts_discussion_id on posts (discussion_id);
+alter table tasks add column if not exists discussion_id int references discussions (id) on delete set null;
+-- A group takes its messages with it, so they never become visible to others. A reply outlives the message it answers.
+alter table posts drop constraint if exists posts_discussion_id_fkey, drop constraint if exists posts_parent_id_fkey,
+  add constraint posts_discussion_id_fkey foreign key (discussion_id) references discussions (id) on delete cascade,
+  add constraint posts_parent_id_fkey foreign key (parent_id) references posts (id) on delete set null;
