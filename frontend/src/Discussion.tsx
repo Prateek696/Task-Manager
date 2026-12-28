@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { api, count, type DiscussionGroup, moment, type Person, type Post, shortDay, type Task, today, useLoad } from './api.ts'
 import { Assignees, columns } from './Board.tsx'
 import { Avatar, Form, Icon, Link, LoadState, Menu, navigate, okToLeave, Tile, useApp, WriteBox } from './ui.tsx'
@@ -20,17 +21,28 @@ function Dialog({ title, close, children }: { title: string; close: () => void; 
 }
 
 function GroupDialog({ group, close, saved }: { group?: DiscussionGroup; close: () => void; saved: (id: number) => void }) {
-  const { people } = useApp()
+  const { people, projects: { data: projects = [] } } = useApp()
+  const named = projects.find((p) => p.name === group?.name)
+  const [pick, setPick] = useState(named ? String(named.id) : group || !projects.length ? 'other' : '')
   return (
     <Dialog title={group ? 'Edit group' : 'New group'} close={close}>
       <Form submit={group ? 'Save' : 'Create group'} cancel={close} onSave={async (form) => {
-        const body = { name: form.get('name'), topic: form.get('topic'), members: form.getAll('member').map(Number) }
+        const body = { name: form.get('name') ?? projects.find((p) => String(p.id) === pick)?.name, topic: form.get('topic'), members: form.getAll('member').map(Number) }
         const id = group ? group.id : (await api<{ id: number }>('POST', '/discussions', body)).id
         if (group) await api('PATCH', `/discussions/${id}`, body)
-        close()
+        flushSync(close) // opening the group would ask to discard a form that is still on the page
         saved(id)
       }}>
-        <label>Group name <input name="name" required autoFocus maxLength={60} defaultValue={group?.name} /></label>
+        {projects.length > 0 && (
+          <label>Group name
+            <select required autoFocus value={pick} onChange={(e) => setPick(e.target.value)}>
+              <option value="" disabled>Choose a project</option>
+              {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              <option value="other">Write another name…</option>
+            </select>
+          </label>
+        )}
+        {pick === 'other' && <label>{projects.length ? 'Write the name' : 'Group name'} <input name="name" required autoFocus maxLength={60} defaultValue={named ? '' : group?.name} /></label>}
         <label>Topic: what is this group about? <input name="topic" maxLength={200} defaultValue={group?.topic} /></label>
         <fieldset>
           <legend>Members</legend>
@@ -48,7 +60,7 @@ function GroupDialog({ group, close, saved }: { group?: DiscussionGroup; close: 
 
 /** One task for one person, given inside a group. */
 function AssignDialog({ group, members, close }: { group: DiscussionGroup; members: Person[]; close: () => void }) {
-  const { project, sprints, tasks } = useApp()
+  const { project, projects, sprints, tasks } = useApp()
   return (
     <Dialog title={`Assign a task in ${group.name}`} close={close}>
       <Form submit="Assign task" cancel={close} onSave={async (form) => {
@@ -56,7 +68,7 @@ function AssignDialog({ group, members, close }: { group: DiscussionGroup; membe
         const day = form.get('due') || null
         await api('POST', '/tasks', { tasks: [{
           title, description: form.get('details'), due_date: day, priority: form.get('priority'), discussion_id: group.id,
-          project_id: project?.id, sprint_id: sprints.find((s) => s.state === 'active')?.id,
+          project_id: (projects.data?.find((p) => p.name === group.name) ?? project)?.id, sprint_id: sprints.find((s) => s.state === 'active')?.id,
           micro_tasks: [{ title, assignee_email: members.find((p) => p.id === Number(form.get('person')))?.email, planned_date: day }],
         }] })
         close()
