@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-export type Me = { id: number; name: string; role: 'admin' | 'member'; colour: string }
+export type Me = { id: number; name: string; role: 'admin' | 'member' | 'viewer'; colour: string }
 export type Person = { id: number; name: string; email?: string; role?: Me['role']; colour: string }
 export type User = Me & { email: string; active: boolean }
 export type Status = 'todo' | 'in_progress' | 'review' | 'done'
@@ -12,7 +12,7 @@ export type Activity = {
 }
 export type Update = Omit<Activity, 'kind'> & { kind: Activity['kind'] | 'question' | 'reply'; task_id: number | null; task_title: string | null; unread: boolean; mentioned: boolean; discussion_id: number | null; discussion_name: string | null }
 export type DiscussionGroup = { id: number; name: string; topic: string; members: number[] }
-export type Post = { id: number; parent_id: number | null; discussion_id: number | null; user_id: number; user_name: string; user_colour: string; body: string; created_at: string }
+export type Post = { id: number; parent_id: number | null; discussion_id: number | null; user_id: number; user_name: string; user_colour: string; body: string; created_at: string; edited_at: string | null }
 export type Micro = {
   id: number; task_id: number; title: string; assignee_id: number; assignee_name: string; assignee_colour: string
   planned_date: string | null; done_at: string | null

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { type Activity, api, count, type Loaded, type Micro, moment, shortDay, type Sprint, type Status, type Task, today, useLoad, weekdayDay } from './api.ts'
-import { Avatar, dropBefore, Form, Icon, labelColour, Late, Link, Labels, LoadState, MicroFields, navigate, NewTaskDialog, okToLeave, PersonFilter, PriorityIcon, readMicros, readTask, SprintSelect, TaskFields, Tick, TypeIcon, useApp, WriteBox, Pick, ProjectSelect, ProjectTop, ViewSwitch } from './ui.tsx'
+import { Avatar, canWork, dropBefore, Form, Icon, labelColour, Late, Link, Labels, LoadState, MicroFields, navigate, NewTaskDialog, okToLeave, PersonFilter, PriorityIcon, readMicros, readTask, SprintSelect, TaskFields, Tick, TypeIcon, useApp, WriteBox, Pick, ProjectSelect, ProjectTop, ViewSwitch } from './ui.tsx'
 
 export const columns: [Status, string][] = [['todo', 'To Do'], ['in_progress', 'In Progress'], ['review', 'Review'], ['done', 'Done']]
 
@@ -12,7 +12,7 @@ export const doneCount = (task: Task) => task.micro_tasks.filter((m) => m.done_a
 
 function useCanMove() {
   const { me } = useApp()
-  return (task: Task) => me.role === 'admin' || task.micro_tasks.some((m) => m.assignee_id === me.id)
+  return (task: Task) => me.role === 'admin' || (me.role === 'member' && task.micro_tasks.some((m) => m.assignee_id === me.id))
 }
 
 export function Board({ openId }: { openId: number | null }) {
@@ -215,7 +215,7 @@ function Details({ task, reload: reloadTasks, first, back }: { task: Task; reloa
     const body = {
       title: `${task.title} (copy)`, description: task.description, type: task.type, priority: task.priority, labels: task.labels, project_id: task.project_id,
       // Work of someone who left goes to the admin who makes the copy.
-      micro_tasks: task.micro_tasks.map((m) => ({ title: m.title, assignee_email: people.find((p) => p.id === m.assignee_id)?.email ?? people.find((p) => p.id === me.id)?.email })),
+      micro_tasks: task.micro_tasks.map((m) => ({ title: m.title, assignee_email: people.find((p) => canWork(p) && p.id === m.assignee_id)?.email ?? people.find((p) => p.id === me.id)?.email })),
     }
     let copy = 0
     const made = await save('POST', '/tasks', { tasks: [body] }, () => {}, (answer) => (copy = answer.tasks[0].id))
@@ -331,7 +331,7 @@ function ActivityList({ task, activity }: { task: Task; activity: Loaded<Activit
         <button aria-pressed={kind === 'comment'} onClick={() => okToLeave() && setKind('comment')}>Comments</button>
         <button aria-pressed={kind === 'history'} onClick={() => okToLeave() && setKind('history')}>History</button>
       </div>
-      {kind === 'comment' && (
+      {kind === 'comment' && me.role !== 'viewer' && (
         <WriteBox submit="Comment" label="Add a comment" send={async (body) => {
           await api('POST', `/tasks/${task.id}/comments`, { body })
           activity.reload()
@@ -346,7 +346,7 @@ function ActivityList({ task, activity }: { task: Task; activity: Loaded<Activit
               <strong>{a.user_name ?? 'Claude'}</strong> {kind === 'history' && a.body}
               <small>{moment(a.created_at)}</small>
               {kind === 'comment' && <p className="description">{a.body}</p>}
-              {kind === 'comment' && (me.role === 'admin' || a.user_id === me.id) && (
+              {kind === 'comment' && (me.role === 'admin' || (me.role === 'member' && a.user_id === me.id)) && (
                 <button className="link danger" onClick={() => confirm('Delete this comment? This cannot be undone.') && save('DELETE', `/comments/${a.id}`, undefined, activity.reload)}>Delete</button>
               )}
             </div>

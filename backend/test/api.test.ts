@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { type AddressInfo, createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -373,10 +373,17 @@ test('groups: admins manage them, members chat in their own, and @ tells the per
   assert.equal(task.discussion_id, id)
   assert.equal((await call(admin, 'POST', '/api/tasks', { tasks: [{ title: 'x', discussion_id: 999999 }] })).status, 400)
 
-  assert.equal((await call(ben, 'DELETE', `/api/posts/${first}`)).status, 403, 'members cannot delete what others wrote')
+  assert.equal((await call(asha, 'DELETE', `/api/posts/${first}`)).status, 403, 'only admins delete')
   const own = (await post(asha, { body: 'Oops', discussion_id: id })).body.id
-  assert.equal((await call(asha, 'DELETE', `/api/posts/${own}`)).status, 204, 'but they can delete their own')
-  assert.ok(!(await list(asha, 'posts')).some((p: any) => p.id === own))
+  assert.equal((await call(asha, 'PATCH', `/api/posts/${own}`, { body: ' Fixed ' })).status, 204)
+  const fixed = (await list(ben, 'posts')).find((p: any) => p.id === own)
+  assert.ok(fixed.body === 'Fixed' && fixed.edited_at, 'others see the new text and that it was edited')
+  assert.equal((await call(asha, 'PATCH', `/api/posts/${own}`, { body: ' ' })).status, 400)
+  const byAdmin = (await post(admin, { body: 'From the admin', discussion_id: id })).body.id
+  assert.equal((await call(asha, 'PATCH', `/api/posts/${byAdmin}`, { body: 'x' })).status, 403, 'members edit only their own')
+  assert.equal((await call(admin, 'DELETE', `/api/posts/${byAdmin}`)).status, 204)
+  assert.equal((await call(admin, 'PATCH', `/api/posts/${own}`, { body: 'Fixed by the admin' })).status, 204)
+  assert.equal((await call(admin, 'DELETE', `/api/posts/${own}`)).status, 204)
   assert.equal((await call(admin, 'DELETE', `/api/posts/${first}`)).status, 204)
   assert.deepEqual((await list(ben, 'posts')).map((p: any) => [p.body, p.parent_id]), [['Thanks @benny', null]], 'a reply outlives its message')
   const general = (await post(ben, { body: 'Hello all' })).body.id
@@ -502,6 +509,40 @@ test('projects and files follow the rules', async () => {
   assert.equal((await call(asha, 'GET', '/api/files')).body.find((f: any) => f.id === file).project_id, null, 'its files stay')
   const second = (await (await upload(asha, 'b.txt', 'b', id)).json() as any).id
   assert.equal((await call(asha, 'DELETE', `/api/files/${second}`)).status, 204)
+})
+
+test('a view-only admin sees everything and changes nothing', async () => {
+  const person = { name: 'Vera', email: 'vera@example.com', role: 'viewer', password: PASSWORD }
+  const { id } = (await call(admin, 'POST', '/api/users', person)).body
+  const vera = (await login('vera')).who
+  const task = await newTask()
+  const group = (await call(admin, 'POST', '/api/discussions', { name: 'Private', members: [] })).body.id
+  const said = (await call(admin, 'POST', '/api/posts', { body: 'Hi', discussion_id: group })).body.id
+
+  for (const path of ['me', 'people', 'users', 'tasks', `tasks/${task.id}/activity`, 'posts', 'discussions', 'updates', 'limits', 'sprints', 'projects', 'files', 'plan?from=2027-01-01&to=2027-01-31']) {
+    assert.equal((await call(vera, 'GET', `/api/${path}`)).status, 200, path)
+  }
+  assert.ok((await call(vera, 'GET', '/api/posts')).body.some((p: any) => p.id === said), 'also groups they are not in')
+
+  // Every address that writes, read from the code itself, so that a new one is covered too.
+  const source = readFileSync(new URL('../src/app.ts', import.meta.url), 'utf8')
+  const writes = [...source.matchAll(/^api\.(post|put|patch|delete)\('([^']+)'/gm)].filter(([, , path]) => !['/login', '/logout', '/updates/seen'].includes(path))
+  assert.ok(writes.length > 20)
+  for (const [, method, path] of writes) {
+    const url = '/api' + path.replace(':id', '1').replace(':status', 'todo')
+    assert.equal((await call(vera, method.toUpperCase(), url, {})).status, 403, `${method} ${path}`)
+  }
+  assert.equal((await call(vera, 'POST', '/api/updates/seen')).status, 204, 'their own read mark is no change to the board')
+
+  const give = { title: 'x', assignee_email: 'vera@example.com' }
+  assert.equal((await call(admin, 'POST', `/api/tasks/${task.id}/micro-tasks`, give)).status, 400, 'they get no work')
+  assert.equal((await call(admin, 'PATCH', `/api/users/${id}`, { role: 'boss' })).status, 400)
+  assert.equal((await call(admin, 'PATCH', `/api/users/${id}`, { role: 'admin' })).status, 204)
+  assert.equal((await call(vera, 'PATCH', `/api/posts/${said}`, { body: 'Now an admin' })).status, 204, 'admin rights work at once')
+  await call(admin, 'DELETE', `/api/discussions/${group}`)
+  await call(admin, 'DELETE', `/api/tasks/${task.id}`)
+  await pool.query('delete from history where user_id = $1', [id])
+  await pool.query('delete from users where id = $1', [id])
 })
 
 test('a backup restores everything, only into an empty database, and never saves an empty one', async () => {

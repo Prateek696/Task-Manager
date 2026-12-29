@@ -15,8 +15,9 @@ type NewTask = {
 const microColumns = `m.id, m.task_id, m.title, m.assignee_id, u.name as assignee_name, u.colour as assignee_colour,
   m.planned_date, m.estimate_hours, m.done_at, m.position`
 
+/** Who can be given work. A viewer cannot, because they could not tick it off. */
 const activePeople = async () => {
-  const { rows } = await pool.query('select id, email from users where active')
+  const { rows } = await pool.query("select id, email from users where active and role <> 'viewer'")
   return new Map<string, number>(rows.map((p) => [p.email, p.id]))
 }
 
@@ -340,12 +341,12 @@ api.delete('/comments/:id', allow('admin', 'member'), async (req, res) => {
 })
 
 /** Whether person $1 with role $2 may see discussion d. */
-const maySee = `(d.id is null or $2 = 'admin' or $1 = any(d.members))`
+const maySee = `(d.id is null or $2 in ('admin', 'viewer') or $1 = any(d.members))`
 
 // shortcut: the newest 1000 messages of all groups together. Load them per group, page by page, when chats get longer.
 api.get('/posts', allow('admin', 'member'), async (_req, res) => {
   const { rows } = await pool.query(
-    `select p.id, p.parent_id, p.discussion_id, p.user_id, p.body, p.created_at, u.name as user_name, u.colour as user_colour
+    `select p.id, p.parent_id, p.discussion_id, p.user_id, p.body, p.created_at, p.edited_at, u.name as user_name, u.colour as user_colour
      from posts p join users u on u.id = p.user_id left join discussions d on d.id = p.discussion_id
      where ${maySee} order by p.id desc limit 1000`,
     [res.locals.user.id, res.locals.role],
@@ -367,10 +368,20 @@ api.post('/posts', allow('admin', 'member'), async (req, res) => {
   res.status(201).json(rows[0])
 })
 
-// Everyone may take back what they wrote, admins may delete any message.
-api.delete('/posts/:id', allow('admin', 'member'), async (req, res) => {
-  const { rowCount } = await pool.query("delete from posts where id = $1 and (user_id = $2 or $3 = 'admin')", [req.params.id, res.locals.user.id, res.locals.role])
-  if (!rowCount && res.locals.role !== 'admin') throw fail(403, 'You can only delete your own messages')
+// Members change only what they wrote, admins any message. It then shows as edited.
+api.patch('/posts/:id', allow('admin', 'member'), async (req, res) => {
+  check(findProblems(req.body, commentRules, ['body']))
+  const { rowCount } = await pool.query(
+    `update posts p set body = $4, edited_at = now() where p.id = $3 and (p.user_id = $1 or $2 = 'admin')
+     and (p.discussion_id is null or exists (select 1 from discussions d where d.id = p.discussion_id and ${maySee}))`,
+    [res.locals.user.id, res.locals.role, req.params.id, req.body.body.trim()],
+  )
+  if (!rowCount) throw fail(403, 'You can only edit your own messages')
+  res.status(204).end()
+})
+
+api.delete('/posts/:id', allow('admin'), async (req, res) => {
+  await pool.query('delete from posts where id = $1', [req.params.id])
   res.status(204).end()
 })
 
@@ -426,7 +437,7 @@ api.get('/updates', allow('admin', 'member'), async (_req, res) => {
   res.json(rows.map((r) => ({ ...r, mentioned: r.task_id === null && me.test(r.body) })))
 })
 
-api.post('/updates/seen', allow('admin', 'member'), async (_req, res) => {
+api.post('/updates/seen', allow('admin', 'member', 'viewer'), async (_req, res) => {
   await pool.query('update users set seen_at = now() where id = $1', [res.locals.user.id])
   res.status(204).end()
 })

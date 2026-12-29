@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { api, type User, useLoad } from './api.ts'
-import { Avatar, Form, Hero, Icon, LoadState, okToLeave, PasswordField, useApp } from './ui.tsx'
+import { Avatar, Form, Hero, Icon, LoadState, okToLeave, PasswordField, roleNames, useApp } from './ui.tsx'
 
-/** Only admins see this page. The server checks that too. */
+/** Members do not see this page, view-only admins cannot change it. The server checks that too. */
 export function People() {
   const { me, loggedOut, refresh } = useApp()
+  const isAdmin = me.role === 'admin'
   const loaded = useLoad<User[]>('/users', loggedOut)
   const [editing, setEditing] = useState<'new' | number | null>(null)
   const edit = (next: typeof editing) => okToLeave() && setEditing(next)
@@ -23,7 +24,10 @@ export function People() {
       <label>Role
         <select name="role" defaultValue={user?.role ?? 'member'}>
           <option value="member">Member: sees all work, updates their own</option>
-          <option value="admin">Admin: can change everything</option>
+          <optgroup label="Administrator">
+            <option value="admin">Admin: can change everything</option>
+            <option value="viewer">View-only Admin: sees everything, changes nothing</option>
+          </optgroup>
         </select>
       </label>
       {user && (
@@ -42,7 +46,7 @@ export function People() {
   return (
     <main>
       <Hero title="Team" icon="people"><p>Who is on the board, and what they may do</p></Hero>
-      <div className="toolbar"><button className="primary new-task" onClick={() => edit('new')}>Add person</button></div>
+      {isAdmin && <div className="toolbar"><button className="primary new-task" onClick={() => edit('new')}>Add person</button></div>}
       <LoadState loaded={loaded} />
       {loaded.data && (
         <div className="panels"><section className="panel done">
@@ -58,8 +62,8 @@ export function People() {
                     <strong>{user.name}</strong>{user.id === me.id && ' (you)'}
                     <small>{user.email}</small>
                     </div>
-                  <span className={`lozenge ${!user.active ? 'off' : user.role === 'admin' ? 'todo' : 'in_progress'}`}>{user.role === 'admin' ? 'Admin' : 'Member'}{!user.active && ', inactive'}</span>
-                  <button aria-label={`Edit ${user.name}`} onClick={() => edit(user.id)}>Edit</button>
+                  <span className={`lozenge ${!user.active ? 'off' : user.role === 'admin' ? 'todo' : user.role === 'viewer' ? 'dates' : 'in_progress'}`}>{roleNames[user.role]}{!user.active && ', inactive'}</span>
+                  {isAdmin && <button aria-label={`Edit ${user.name}`} onClick={() => edit(user.id)}>Edit</button>}
                 </>
               )}
             </li>

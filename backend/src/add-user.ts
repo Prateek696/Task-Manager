@@ -42,7 +42,7 @@ try {
     else await pool.query('update users set active = $2 where email = $1', [email, action === 'active'])
   } else {
     const name = await ask('Name: ', (v) => !v && 'Enter a name.')
-    const role = await ask('Role (admin, member): ', oneOf('admin', 'member'))
+    const role = await ask('Role (admin, member, viewer): ', oneOf('admin', 'member', 'viewer'))
     await addPerson(pool, { name, email, role, password: await askPassword() })
   }
   console.log('Saved.')

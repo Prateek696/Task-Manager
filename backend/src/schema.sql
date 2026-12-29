@@ -3,7 +3,7 @@ create table if not exists users (
   name text not null,
   email text not null unique check (email = lower(email)),
   password_hash text not null,
-  role text not null check (role in ('admin', 'member')),
+  role text not null check (role in ('admin', 'member', 'viewer')),
   colour text not null,
   active boolean not null default true
 );
@@ -118,6 +118,10 @@ create table if not exists discussions (
 alter table discussions add column if not exists members int[] not null default '{}';
 alter table posts add column if not exists discussion_id int references discussions (id);
 create index if not exists posts_discussion_id on posts (discussion_id);
+alter table posts add column if not exists edited_at timestamptz;
+
+-- A viewer sees what an admin sees and changes nothing.
+alter table users drop constraint if exists users_role_check, add constraint users_role_check check (role in ('admin', 'member', 'viewer'));
 alter table tasks add column if not exists discussion_id int references discussions (id) on delete set null;
 -- A group takes its messages with it, so they never become visible to others. A reply outlives the message it answers.
 alter table posts drop constraint if exists posts_discussion_id_fkey, drop constraint if exists posts_parent_id_fkey,

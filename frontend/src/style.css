@@ -303,6 +303,7 @@ main .sprint form { max-width: 26rem; background: var(--paper); padding: .75rem;
 /* The chat fills the window and only its messages scroll. */
 .app:has(.chat) { height: 100vh; } .content:has(.chat) { min-height: 0; }
 .chat { display: grid; grid-template: minmax(0, 1fr) / 17rem minmax(0, 1fr) 17rem; gap: 1rem; min-height: 0; }
+@media (min-width: 1251px) { .chat:not(:has(.chat-info)) { grid-template-columns: 17rem minmax(0, 1fr); } }
 .chat-groups, .chat-room, .chat-info { display: flex; flex-direction: column; min-height: 0; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); overflow: hidden; }
 .chat .column-top { display: flex; justify-content: space-between; align-items: center; padding: .7rem .9rem; } .chat .column-top h2 { margin: 0; }
 .chat .tile { width: 2.6rem; height: 2.6rem; border-radius: 12px; font-size: .95rem; box-shadow: none; }

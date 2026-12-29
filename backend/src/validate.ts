@@ -84,7 +84,7 @@ export const passwordProblem = (v: unknown) =>
 export const newPersonRules: Rules = {
   name: text,
   email: (v) => !(isText(v) && /^\S+@\S+$/.test(v.trim())) && 'must be an email address',
-  role: (v) => v !== 'admin' && v !== 'member' && 'must be admin or member',
+  role: oneOf('admin', 'member', 'viewer'),
   password: passwordProblem,
 }
 export const editPersonRules: Rules = {

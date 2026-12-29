@@ -1,5 +1,5 @@
 import { addDays, count, dayMonth, fullDay, monday, monthYear, type Person, type PlanItem, shortDay, today, useLoad, weekdayNumber } from './api.ts'
-import { Avatar, Icon, Late, Link, LoadState, PersonFilter, ProjectTop, Tick, useApp, ViewSwitch } from './ui.tsx'
+import { Avatar, canWork, Icon, Late, Link, LoadState, PersonFilter, ProjectTop, Tick, useApp, ViewSwitch } from './ui.tsx'
 
 export type PlanView = { view: 'day' | 'week' | 'month'; day: string }
 const views = ['day', 'week', 'month'] as const
@@ -117,7 +117,7 @@ function Week({ days, items, rows, reload }: ViewProps) {
       const item = items.find((m) => String(m.id) === e.dataTransfer.getData('text/plain'))
       if (!item) return
       const newPerson = person && person.id !== item.assignee_id
-      if (newPerson && !person.email) return // inactive people cannot get new work
+      if (newPerson && (!person.email || !canWork(person))) return // inactive and view-only people cannot get new work
       if (!newPerson && item.planned_date === day) return
       save('PATCH', `/micro-tasks/${item.id}`, { planned_date: day, ...(newPerson && { assignee_email: person.email }) }, reload)
     },

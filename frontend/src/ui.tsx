@@ -45,6 +45,10 @@ const initials = (name: string) => {
   const words = name.trim().split(/\s+/)
   return (words[0][0] + (words.length > 1 ? words.at(-1)![0] : '')).toUpperCase()
 }
+export const roleNames: Record<Me['role'], string> = { admin: 'Admin', member: 'Member', viewer: 'View-only Admin' }
+/** A view-only admin cannot be given work. */
+export const canWork = (p: Person) => p.role !== 'viewer'
+
 export const Avatar = ({ name, colour }: { name: string; colour: string }) => (
   <span className="avatar" style={{ background: colour }} title={name} aria-hidden="true">{initials(name)}</span>
 )
@@ -257,7 +261,7 @@ export function Tick({ micro, reload }: { micro: Micro; reload: () => void }) {
       type="checkbox"
       aria-label={`${micro.title}: done`}
       checked={!!micro.done_at}
-      disabled={me.role !== 'admin' && micro.assignee_id !== me.id}
+      disabled={me.role === 'viewer' || (me.role !== 'admin' && micro.assignee_id !== me.id)}
       onChange={() => save('PATCH', `/micro-tasks/${micro.id}`, { done: !micro.done_at }, reload)}
     />
   )
@@ -298,8 +302,8 @@ export function Form({ submit, cancel, onSave, children, ...props }: {
 }
 
 /** A box to write a message in, which empties once it is sent. With `chat`, Enter sends and typing @ lists those people. */
-export function WriteBox({ submit, label, send, cancel, autoFocus, chat }: {
-  submit: string; label: string; send: (body: string) => Promise<void>; cancel?: () => void; autoFocus?: boolean; chat?: Person[]
+export function WriteBox({ submit, label, send, cancel, autoFocus, chat, text }: {
+  submit: string; label: string; send: (body: string) => Promise<void>; cancel?: () => void; autoFocus?: boolean; chat?: Person[]; text?: string
 }) {
   const [typed, setTyped] = useState<string | null>(null) // what follows the @ before the cursor
   const found = typed === null ? [] : (chat ?? []).filter((p) => p.name.toLowerCase().startsWith(typed.toLowerCase()))
@@ -323,7 +327,7 @@ export function WriteBox({ submit, label, send, cancel, autoFocus, chat }: {
       await send(body)
       if (box.current?.value === body) setSent(sent + 1) // keep what was typed while sending
     }}>
-      <textarea ref={box} name="body" rows={2} required maxLength={5000} autoFocus={autoFocus || (!!chat && sent > 0)} aria-label={label} placeholder={label}
+      <textarea ref={box} name="body" rows={2} required maxLength={5000} defaultValue={text} autoFocus={autoFocus || (!!chat && sent > 0)} aria-label={label} placeholder={label}
         {...(chat && { onInput: look, onClick: look, onKeyDown: (e: React.KeyboardEvent) => {
           // While a word is being composed, for example in Hindi, Enter belongs to the keyboard.
           if (e.nativeEvent.isComposing || e.shiftKey || (e.key !== 'Enter' && !(e.key === 'Escape' && found.length))) return
@@ -393,27 +397,28 @@ export const readTask = (form: FormData) => ({
 
 export function MicroFields({ micro, autoFocus }: { micro?: Micro; autoFocus?: boolean }) {
   const { people } = useApp()
-  const left = micro && !people.some((p) => p.id === micro.assignee_id)
+  const workers = people.filter(canWork)
+  const left = micro && !workers.some((p) => p.id === micro.assignee_id)
   return (
     <div className="micro-fields">
       <label>Micro task <input name="title" required autoFocus={autoFocus} defaultValue={micro?.title} /></label>
       <label>Person
         <select name="person" required defaultValue={micro?.assignee_id ?? ''}>
           <option value="">Choose…</option>
-          {left && <option value={micro.assignee_id}>{micro.assignee_name} (inactive)</option>}
-          {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          {left && <option value={micro.assignee_id}>{micro.assignee_name} ({people.some((p) => p.id === micro.assignee_id) ? 'view only' : 'inactive'})</option>}
+          {workers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
       </label>
       <label>Day <input name="day" type="date" defaultValue={micro?.planned_date ?? ''} /></label>
     </div>
   )
 }
-/** Reads every micro task row in the form. An inactive person has no email here, so they are left out and stay unchanged. */
+/** Reads every micro task row in the form. A person who cannot get work has no email here, so they are left out and stay unchanged. */
 export const readMicros = (form: FormData, people: Person[]) => {
   const [persons, days] = ['person', 'day'].map((name) => form.getAll(name))
   return form.getAll('title').map((title, i) => ({
     title,
-    assignee_email: people.find((p) => p.id === Number(persons[i]))?.email,
+    assignee_email: people.find((p) => canWork(p) && p.id === Number(persons[i]))?.email,
     planned_date: days[i] || null,
   }))
 }

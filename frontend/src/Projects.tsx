@@ -103,13 +103,13 @@ export function Files() {
       <div className="panels">
         <section className="panel in_progress">
           <h2><Icon>file</Icon> Files</h2>
-          <label className="upload">{busy ? 'Uploading…' : 'Add files, at most 5 MB each'} <input type="file" multiple disabled={busy} onChange={send} /></label>
+          {me.role !== 'viewer' && <label className="upload">{busy ? 'Uploading…' : 'Add files, at most 5 MB each'} <input type="file" multiple disabled={busy} onChange={send} /></label>}
           <ul className="micros">
             {files?.map((f) => (
               <li key={f.id}>
                 <Icon>file</Icon>
                 <div className="grow"><a href={`/api/files/${f.id}`} download={f.name}>{f.name}</a><small>{size(f.size)}, {f.user_name}, {moment(f.created_at)}</small></div>
-                {(me.role === 'admin' || me.id === f.user_id) && (
+                {(me.role === 'admin' || (me.role === 'member' && me.id === f.user_id)) && (
                   <button className="danger" aria-label={`Delete ${f.name}`} onClick={() => confirm(`Delete ${f.name}? This cannot be undone.`) && save('DELETE', `/files/${f.id}`, undefined, loaded.reload)}>Delete</button>
                 )}
               </li>

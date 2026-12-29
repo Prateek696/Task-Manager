@@ -49,6 +49,7 @@ Run these in `backend`. `npm test` starts its own temporary database and checks 
 ## People
 
 Admins add and change people on the board's People page: name, email, role, password, and active or inactive.
+An admin can change everything, a member updates their own work, and a view-only admin sees everything an admin sees but changes nothing.
 Use the command below for the first admin, or if every admin is locked out.
 
 `npm run add-user`, in `backend`, asks for an email. A new email adds a person. An existing one lets you reset the password,
@@ -66,7 +67,7 @@ the Board shows all tasks except those finished in an earlier sprint.
 - **Limits:** an admin can set how many tasks a column should have at most. Going over it shows a warning and stops nobody.
 - **Order:** drag a card or a backlog row up or down. Everyone sees the same order.
 - **Projects:** each has its own board, list, timeline and files. Search looks through all of them.
-- **Discussion:** admins make groups with a name, topic and members, and give tasks in them. Only admins and the group's members can see a group. General is for everyone. Type `@` to mention someone, it shows in their Updates. People can delete their own messages, admins can delete any message, clear a chat or delete a group.
+- **Discussion:** admins make groups with a name, topic and members, and give tasks in them. Only admins and the group's members can see a group. General is for everyone. Type `@` to mention someone, it shows in their Updates. Members can edit their own messages. Admins can edit and delete any message.
 - **Files:** at most 5 MB each, kept in the database, so they are in the backups too.
 - **Shortcuts:** `/` or `Ctrl K` goes to the search box and `C` creates a task.
 - **Discussion:** anyone can ask for help, everyone can reply, and the writer or an admin marks it as solved.

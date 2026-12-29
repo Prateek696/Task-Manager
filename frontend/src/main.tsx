@@ -9,7 +9,7 @@ import { Files, MyTasks, ProjectDialog, Projects } from './Projects.tsx'
 import { Plan, type PlanView } from './Plan.tsx'
 import { Summary } from './Summary.tsx'
 import { Updates } from './Updates.tsx'
-import { navigate, AppContext, Avatar, Form, Icon, Link, LoadState, Menu, okToLeave, PasswordField, myOpenWork, Tile } from './ui.tsx'
+import { navigate, AppContext, Avatar, Form, Icon, Link, LoadState, Menu, okToLeave, PasswordField, roleNames, myOpenWork, Tile } from './ui.tsx'
 import './style.css'
 
 document.documentElement.dataset.theme = localStorage.getItem('theme') ?? 'light'
@@ -161,7 +161,7 @@ function LoggedIn({ me, loggedOut, findMe }: { me: Me; loggedOut: () => void; fi
     mine: ['My Tasks', <MyTasks />],
     projects: ['Projects', <Projects />],
     discussion: ['Discussion', <Discussion openId={openId} />],
-    ...(me.role === 'admin' && { people: ['Team', <People />] }),
+    ...(me.role !== 'member' && { people: ['Team', <People />] }),
     updates: ['Updates', <Updates loaded={updates} />],
   }
   const current = page && Object.hasOwn(pages, page) ? page : 'tasks'
@@ -190,7 +190,7 @@ function LoggedIn({ me, loggedOut, findMe }: { me: Me; loggedOut: () => void; fi
           <Link to="/updates" className="bell" aria-label={`Updates, ${unread} new`}><Icon>bell</Icon>{unread > 0 && <i />}</Link>
           <Menu label="Your account" face={<><Avatar name={me.name.trim()[0]} colour="#0c66e4" /><Icon>down</Icon></>}>
             <strong>{me.name}</strong>
-            <small>{me.role === 'admin' ? 'Admin' : 'Member'}</small>
+            <small>{roleNames[me.role]}</small>
             <ThemeButton />
             <button className="link" onClick={logOut}>Log out</button>
           </Menu>

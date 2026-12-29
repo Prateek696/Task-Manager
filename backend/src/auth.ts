@@ -78,7 +78,9 @@ export const identify: RequestHandler = async (req, res, next) => {
   throw fail(401, 'You are not logged in')
 }
 
-export const allow = (...roles: ('admin' | 'member' | 'token')[]): RequestHandler => (_req, res, next) => {
+/** A view-only admin may read whatever an admin may read. Anything that writes must name them. */
+export const allow = (...roles: ('admin' | 'member' | 'token' | 'viewer')[]): RequestHandler => (req, res, next) => {
+  if (res.locals.role === 'viewer' && req.method === 'GET' && roles.includes('admin')) return next()
   if (!roles.includes(res.locals.role)) throw fail(403, 'You are not allowed to do this')
   next()
 }
